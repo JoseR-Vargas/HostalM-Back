@@ -42,8 +42,18 @@ async function bootstrap() {
     process.env.FRONTEND_URL || 'https://hostalmayelewoo.netlify.app' // URL del frontend en producción
   ].filter(Boolean);
 
+  // Netlify deploy previews / branch deploys: https://<deploy-or-branch>--hostalmayelewoo.netlify.app
+  const netlifyPreviewPattern = /^https:\/\/[a-z0-9-]+--hostalmayelewoo\.netlify\.app$/;
+
   app.enableCors({
-    origin: process.env.NODE_ENV === 'development' ? true : allowedOrigins,
+    origin:
+      process.env.NODE_ENV === 'development'
+        ? true
+        : (origin, callback) =>
+            callback(
+              null,
+              !origin || allowedOrigins.includes(origin) || netlifyPreviewPattern.test(origin),
+            ),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With'],
