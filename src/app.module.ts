@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { ContadoresModule } from './contadores/contadores.module';
 import { VouchersModule } from './vouchers/vouchers.module';
 import { CalculosMedidorModule } from './calculos-medidor/calculos-medidor.module';
+import { ComprobantesModule } from './comprobantes/comprobantes.module';
 import { AuthService } from './auth/auth.service';
 import { databaseConfig } from './config/database.config';
 
@@ -25,6 +26,7 @@ import { databaseConfig } from './config/database.config';
     ContadoresModule,
     VouchersModule,
     CalculosMedidorModule,
+    ComprobantesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

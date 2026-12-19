@@ -1,0 +1,78 @@
+import {
+  ArgumentsHost,
+  BadRequestException,
+  Body,
+  Catch,
+  Controller,
+  ExceptionFilter,
+  HttpCode,
+  Post,
+  PayloadTooLargeException,
+  UploadedFile,
+  UseFilters,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { EnviarComprobanteDto } from './dto/enviar-comprobante.dto';
+import { MailService } from './mail.service';
+import { buildReceiptEmail } from './receipt-email';
+
+export const MAX_PDF_BYTES = 5 * 1024 * 1024;
+const PDF_TOO_LARGE_MESSAGE = 'El PDF supera el máximo de 5 MB';
+
+/** Fields of the multer memory-storage file this endpoint uses. */
+interface UploadedPdf {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+}
+
+/** Multer reports an oversized file as 413; the receipt contract answers 400. */
+@Catch(PayloadTooLargeException)
+class PdfTooLargeFilter implements ExceptionFilter {
+  private readonly fallback = new AllExceptionsFilter();
+
+  catch(_exception: PayloadTooLargeException, host: ArgumentsHost): void {
+    this.fallback.catch(new BadRequestException(PDF_TOO_LARGE_MESSAGE), host);
+  }
+}
+
+@Controller('comprobantes')
+export class ComprobantesController {
+  constructor(private readonly mailService: MailService) {}
+
+  @Post('enviar')
+  @HttpCode(201)
+  @UseGuards(JwtAuthGuard)
+  @UseFilters(PdfTooLargeFilter)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      // No storage option: multer keeps the file in memory (file.buffer).
+      limits: { fileSize: MAX_PDF_BYTES, files: 1 },
+    }),
+  )
+  async enviar(
+    @Body() dto: EnviarComprobanteDto,
+    @UploadedFile() file?: UploadedPdf,
+  ) {
+    if (!file) {
+      throw new BadRequestException('El archivo PDF es obligatorio');
+    }
+    if (file.mimetype !== 'application/pdf') {
+      throw new BadRequestException('El archivo debe ser un PDF');
+    }
+
+    const { subject, text } = buildReceiptEmail(dto);
+    const { id } = await this.mailService.sendReceipt({
+      to: dto.destinatarios,
+      subject,
+      text,
+      attachment: { filename: file.originalname, content: file.buffer },
+    });
+
+    return { success: true, message: 'Comprobante enviado', data: { id } };
+  }
+}
