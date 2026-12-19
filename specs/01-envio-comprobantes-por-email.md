@@ -1,0 +1,197 @@
+# SPEC 01 — Envío de comprobantes por email
+
+> **Estado:** Aprobado
+> **Depende de:** —
+> **Fecha:** 2026-12-19
+> **Objetivo:** Al generar un comprobante de pago o de servicios, el PDF se descarga en el navegador y además se envía por email a uno o dos destinatarios opcionales.
+
+## Por qué existe esta spec
+
+Hoy los comprobantes (`/comprobante-pago` y `/comprobante-servicios`) se generan solo en el navegador con `html2pdf.js` (`Hostal_Mayelewoo_Frontend/src/lib/pdf.js`). El backend no envía correos y ningún endpoint usa autenticación.
+
+Esta spec cubre los dos repositorios:
+
+- **Backend** (este repo): un endpoint nuevo que recibe el PDF ya generado y lo envía con Resend.
+- **Frontend** (`../Hostal_Mayelewoo_Frontend`): campos de correo en los dos formularios, más la subida del mismo PDF que se descarga.
+
+El endpoint es el primero del backend protegido con JWT. Un endpoint público que envía correos a cualquier dirección serviría para mandar spam desde nuestro dominio.
+
+## Alcance
+
+**Incluye:**
+
+- Endpoint `POST /api/comprobantes/enviar` en un módulo nuevo `src/comprobantes/`.
+- Envío con Resend (API HTTP) y el PDF adjunto.
+- El primer guard JWT del backend (`JwtStrategy` + `JwtAuthGuard`), aplicado solo a este endpoint.
+- Variables de entorno nuevas: `RESEND_API_KEY` y `MAIL_FROM`.
+- Asunto y cuerpo fijos según el tipo de comprobante (`pago` | `servicios`).
+- En los dos formularios del frontend: inputs fijos «Correo destinatario» y «Correo destinatario 2 (opcional)», ambos opcionales.
+- Al hacer clic en el botón de generar: el PDF se descarga siempre y, si hay al menos un correo, se envía.
+- Si el envío falla, la descarga ya ocurrió y se muestra un aviso de error.
+- Tests unitarios y de controlador en el backend, y tests de las dos páginas y de la librería en el frontend.
+- Documentar las variables de entorno nuevas y el endpoint en el `README.md` del backend.
+
+**Fuera de alcance (para specs futuras):**
+
+- Guardar en MongoDB un historial de los comprobantes enviados.
+- Asunto o mensaje editables desde el formulario.
+- Proteger con JWT los endpoints existentes (`vouchers`, `contadores`, `calculos-medidor`).
+- Rate limiting.
+- Más de dos destinatarios, CC o BCC.
+- Generar el PDF en el backend.
+- Reintentos automáticos o cola de envíos.
+- Plantillas HTML elaboradas para el cuerpo del correo.
+
+## Modelo de datos
+
+Esta funcionalidad no agrega colecciones ni schemas de MongoDB.
+
+### Contrato del endpoint
+
+`POST /api/comprobantes/enviar`
+
+- Header: `Authorization: Bearer <access_token>` (el token de `POST /api/auth/login`).
+- Body: `multipart/form-data`.
+
+| Campo           | Tipo                        | Regla                                                                              |
+| --------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `file`          | archivo                     | Obligatorio. `application/pdf`. Máximo 5 MB.                                       |
+| `tipo`          | string                      | Obligatorio. `pago` o `servicios`.                                                 |
+| `destinatarios` | string (campo que se repite) | Obligatorio. Entre 1 y 2 emails válidos. Los duplicados se descartan.              |
+| `cliente`       | string                      | Obligatorio, no vacío. Se usa en el asunto.                                        |
+| `periodo`       | string                      | Obligatorio, no vacío. Se usa en el asunto.                                        |
+
+```ts
+// src/comprobantes/dto/enviar-comprobante.dto.ts (shape)
+export class EnviarComprobanteDto {
+  tipo: 'pago' | 'servicios';
+  destinatarios: string[]; // 1..2, @IsEmail each, deduplicated
+  cliente: string;
+  periodo: string;
+}
+```
+
+Respuestas:
+
+| Caso                                                  | Status | Body                                                                         |
+| ----------------------------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| Enviado                                               | 201    | `{ success: true, message: 'Comprobante enviado', data: { id: '<resend id>' } }` |
+| Falta el token o no es válido                         | 401    | Respuesta estándar de Nest.                                                  |
+| Validación (campos, más de 2 emails, no es PDF, más de 5 MB) | 400 | `{ success: false, message: '<motivo>' }` o la respuesta estándar de `ValidationPipe`. |
+| `RESEND_API_KEY` o `MAIL_FROM` no configuradas        | 503    | `{ success: false, message: 'Envío de correo no configurado' }`              |
+| Resend devuelve un error o hay un fallo de red        | 502    | `{ success: false, message: 'No se pudo enviar el correo' }`                 |
+
+### Contenido del correo
+
+- **From:** valor de `MAIL_FROM` (ej. `Hostal Mayelewoo <comprobantes@<dominio-verificado>>`).
+- **To:** `destinatarios`.
+- **Asunto:**
+  - `pago` → `Comprobante de pago – {cliente} – {periodo}`
+  - `servicios` → `Comprobante de servicios – {cliente} – {periodo}`
+- **Cuerpo (texto plano, español):** saludo, «Adjuntamos su comprobante de {pago|servicios} correspondiente al período {periodo}.» y la firma «Hostal Mayelewoo».
+- **Adjunto:** el `file` recibido, con su nombre original (el mismo nombre de la descarga).
+
+### Variables de entorno nuevas
+
+```env
+RESEND_API_KEY=re_xxxxxxxx
+MAIL_FROM="Hostal Mayelewoo <comprobantes@tu-dominio.com>"
+```
+
+### Frontend: estado del formulario
+
+Los dos formularios agregan dos claves a `values`:
+
+```js
+{ ...existing, email1: '', email2: '' }
+```
+
+Reglas de validación (en `src/lib/receipts.js`):
+
+- `email1` y `email2` son opcionales.
+- Un valor no vacío debe ser un email válido.
+- Si los dos son iguales, se envía uno solo.
+
+## Plan de implementación
+
+### Backend (este repo)
+
+1. Instalar `resend` y agregar `RESEND_API_KEY` y `MAIL_FROM` al ejemplo de `.env` del `README.md`.
+2. Crear `src/auth/jwt.strategy.ts` (`passport-jwt`, secreto `JWT_SECRET`, token tomado del header Bearer) y `src/auth/jwt-auth.guard.ts`. Registrar la estrategia en `AuthModule` y exportar el guard. Ningún endpoint existente cambia. Test: el guard rechaza una petición sin token y acepta un token firmado.
+3. Crear `src/comprobantes/mail.service.ts`, que envuelve el SDK de Resend con un método `sendReceipt({ to, subject, text, attachment })`. Si faltan las variables de entorno, lanza `ServiceUnavailableException`. Si Resend falla, lanza `BadGatewayException`. Tests unitarios con el SDK mockeado.
+4. Crear `src/comprobantes/dto/enviar-comprobante.dto.ts` y una función pura que arma el asunto y el cuerpo según `tipo`, `cliente` y `periodo`. Test unitario de los dos asuntos.
+5. Crear `src/comprobantes/comprobantes.controller.ts` con `POST comprobantes/enviar`, `@UseGuards(JwtAuthGuard)`, `FileInterceptor('file')` con `memoryStorage` y límite de 5 MB, validación de mimetype `application/pdf`, normalización de `destinatarios` (string o array; trim, deduplicación, de 1 a 2) y llamada a `MailService`. Crear `src/comprobantes/comprobantes.module.ts` y registrarlo en `AppModule`. Tests de controlador para 201, 400, 401, 502 y 503 con `MailService` mockeado.
+6. Documentar el endpoint en la sección «Rutas útiles» del `README.md`.
+
+### Frontend (`../Hostal_Mayelewoo_Frontend`)
+
+7. En `src/lib/pdf.js`: separar la generación del PDF de la descarga, de modo que se genera un `Blob` una sola vez y ese mismo `Blob` se descarga. La firma pública de `downloadPdf` y el comportamiento actual se mantienen, y los tests existentes de `pdf.test.js` siguen en verde.
+8. En `src/lib/useReceiptPdf.js`: hacer que `generate` devuelva el `Blob` generado. Los dos usos actuales siguen funcionando sin cambios.
+9. Agregar en `src/lib/` una función `sendReceiptEmail({ token, blob, filename, tipo, destinatarios, cliente, periodo })`. Usa el cliente HTTP existente (`apiClient.js` / `apiConfig.js`), arma el `FormData` y hace `POST /api/comprobantes/enviar` con el header Bearer. Tests con `fetch` mockeado para éxito y error.
+10. En `src/lib/receipts.js`: agregar la validación de `email1` y `email2` a `validatePaymentReceipt` y `validateServicesReceipt`, y un helper que devuelve la lista de destinatarios sin vacíos ni duplicados. Tests.
+11. En `ComprobantePago.jsx`: agregar los dos inputs de correo y extender `handleGenerate` a este orden: validar, generar y descargar, y luego enviar solo si hay destinatarios. Mientras se envía, el botón muestra «Enviando correo...». Al terminar, mostrar «Comprobante enviado a {emails}» o «El PDF se descargó, pero no se pudo enviar el correo». Tests de la página.
+12. Hacer en `ComprobanteServicios.jsx` el mismo cambio que en el paso 11, con `tipo: 'servicios'`. Tests de la página.
+
+## Criterios de aceptación
+
+- [ ] `POST /api/comprobantes/enviar` sin header `Authorization` responde 401.
+- [ ] Con un token válido, un PDF, `tipo=pago`, 1 destinatario, `cliente` y `periodo`, responde 201 y Resend recibe un adjunto con el nombre original del archivo.
+- [ ] Con 3 destinatarios responde 400 y Resend no se llama.
+- [ ] Con un email inválido en `destinatarios` responde 400.
+- [ ] Con un archivo que no es `application/pdf` responde 400.
+- [ ] Con un archivo de más de 5 MB responde 400.
+- [ ] Sin `RESEND_API_KEY` o sin `MAIL_FROM` responde 503 con `Envío de correo no configurado`.
+- [ ] Si Resend falla, responde 502 con `No se pudo enviar el correo`.
+- [ ] El asunto es `Comprobante de pago – {cliente} – {periodo}` para `pago` y `Comprobante de servicios – {cliente} – {periodo}` para `servicios`.
+- [ ] Los endpoints existentes (`vouchers`, `contadores`, `calculos-medidor`, `auth`) siguen respondiendo sin token, igual que antes.
+- [ ] En `/comprobante-pago` y `/comprobante-servicios` aparecen los inputs «Correo destinatario» y «Correo destinatario 2 (opcional)».
+- [ ] Si los dos correos están vacíos, el clic descarga el PDF y no hace ninguna petición a `/api/comprobantes/enviar`.
+- [ ] Con 1 o 2 correos válidos, el clic descarga el PDF y envía ese mismo PDF a esos destinatarios.
+- [ ] Un correo con formato inválido muestra un error de validación y no se descarga ni se envía nada.
+- [ ] Si los dos correos son iguales, se envía una sola dirección.
+- [ ] Si el envío falla, el PDF ya se descargó y se muestra «El PDF se descargó, pero no se pudo enviar el correo».
+- [ ] Si el envío funciona, se muestra «Comprobante enviado a {emails}».
+- [ ] `npm test` pasa en el backend y la suite de tests pasa en el frontend.
+- [ ] El `README.md` del backend documenta `RESEND_API_KEY`, `MAIL_FROM` y el endpoint nuevo.
+
+## Decisiones
+
+- **Sí:** Resend vía API HTTP, porque no depende de los puertos SMTP, que los hostings como Render bloquean en planes gratis.
+- **No:** Nodemailer con Gmail SMTP, por el riesgo de bloqueo de puertos y la dependencia de una cuenta personal.
+- **No:** Brevo. Es equivalente, pero tiene un SDK más pesado.
+- **Sí:** el frontend genera el PDF y lo sube, así el adjunto es idéntico a la descarga y la plantilla queda en un solo lugar.
+- **No:** regenerar el PDF en el backend, porque duplicaría la plantilla y sumaría una librería de PDF.
+- **Sí:** los correos son opcionales, así el flujo actual (solo descargar) no cambia.
+- **Sí:** la descarga ocurre antes del envío y no depende de él. Un fallo de correo nunca bloquea el comprobante local.
+- **Sí:** JWT del login admin solo en este endpoint, porque un endpoint público de envío de correos es un relay de spam.
+- **No:** proteger ahora los endpoints existentes, porque cambiaría el comportamiento de otras pantallas. Queda para otra spec.
+- **No:** público con rate limit. Seguiría expuesto y necesitaría infraestructura nueva.
+- **Sí:** dos inputs fijos, porque la validación por campo es simple y los errores son claros.
+- **No:** un input separado por comas, ni un botón «Agregar otro».
+- **Sí:** asunto y cuerpo fijos por tipo, y remitente desde `MAIL_FROM`.
+- **No:** asunto o mensaje editables.
+- **No:** historial en MongoDB. Queda para otra spec.
+- **Sí:** una sola spec en el backend que cubre los dos repos, así el contrato del endpoint vive en un solo lugar.
+- **Sí:** límite de 5 MB para el PDF, porque un comprobante A4 de una página pesa mucho menos y el límite corta abusos.
+
+## Riesgos
+
+| Riesgo                                                                                        | Mitigación                                                                                                                                          |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resend solo envía a destinatarios arbitrarios con un dominio verificado.                      | Verificar el dominio en Resend y configurar `MAIL_FROM` con él antes de desplegar. Sin dominio, en pruebas solo se puede enviar al email de la cuenta. |
+| El token expira (24 h) mientras el admin tiene el formulario abierto.                         | El envío devuelve 401. La descarga ya ocurrió y se muestra el aviso de error de envío.                                                              |
+| Cold start del backend en Render, con un envío lento.                                         | El botón muestra «Enviando correo...». El PDF ya está descargado, así que el usuario no pierde nada.                                                 |
+| Separar la generación de la descarga en `pdf.js` rompe el posicionamiento del PDF, que ya tuvo bugs. | Mantener `TEMPLATE_CAPTURE_STYLE` y `PDF_OPTIONS` sin cambios, y no cambiar lo que se captura. Los tests existentes de `pdf.test.js` deben seguir pasando. |
+| Faltan las variables de entorno en producción.                                                | El endpoint responde 503 con un mensaje explícito y el frontend muestra el aviso. La descarga no se afecta.                                          |
+
+## Qué **no** incluye esta spec
+
+- Historial de comprobantes enviados en MongoDB.
+- Asunto o mensaje editables.
+- JWT en los endpoints existentes.
+- Rate limiting.
+- Más de dos destinatarios, CC o BCC.
+- Generación del PDF en el backend.
+- Reintentos o cola de envíos.
+
+Cada uno de estos puntos, si se hace, va en su propia spec.
