@@ -26,12 +26,16 @@ JWT_SECRET=dev_secret_key_change_me
 ADMIN_EMAIL=admin@mayelewoo.com
 ADMIN_PASSWORD=admin123
 FRONTEND_URL=http://localhost:5500
+RESEND_API_KEY=re_xxxxxxxx
+MAIL_FROM="Hostal Mayelewoo <comprobantes@tu-dominio.com>"
 ```
 
 Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
+- `JWT_SECRET` es obligatorio: firma el token del login y lo valida el guard de los endpoints protegidos. Sin él, la aplicación no arranca.
+- `RESEND_API_KEY` y `MAIL_FROM` habilitan el envío de comprobantes por email con [Resend](https://resend.com). `MAIL_FROM` debe usar un dominio verificado en Resend; sin dominio verificado, Resend solo entrega al email de la propia cuenta. Si falta alguna de las dos, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando.
 
 ## 4. Ejecutar en desarrollo
 
@@ -47,6 +51,9 @@ Rutas útiles:
 - Vouchers: `POST http://localhost:3000/api/vouchers` (FormData) / `GET /api/vouchers`
 - Contadores: `POST http://localhost:3000/api/contadores` (FormData) / `GET /api/contadores`
 - Archivos subidos: `http://localhost:3000/uploads/...`
+- Enviar comprobante por email: `POST http://localhost:3000/api/comprobantes/enviar` (requiere `Authorization: Bearer <access_token>` del login)
+  - `multipart/form-data` con `file` (PDF, máximo 5 MB), `tipo` (`pago` o `servicios`), `destinatarios` (1 o 2 emails; repetir el campo para el segundo), `cliente` y `periodo`.
+  - Respuestas: `201` enviado (`data.id` es el id de Resend), `400` validación, `401` sin token o token inválido, `502` Resend falló (`No se pudo enviar el correo`), `503` email no configurado.
 
 ## 5. Conectar con el frontend
 
