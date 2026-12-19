@@ -274,7 +274,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     });
   });
 
-  it('responds 502 when Resend fails', async () => {
+  it('responds 502 when the email provider fails', async () => {
     mailService.sendReceipt.mockRejectedValue(
       new BadGatewayException('No se pudo enviar el correo'),
     );

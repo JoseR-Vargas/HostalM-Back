@@ -3,19 +3,28 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createTransport } from 'nodemailer';
 import { MailService } from './mail.service';
 
-const sendMock = jest.fn();
+const sendMail = jest.fn();
 
-jest.mock('resend', () => ({
-  Resend: jest.fn().mockImplementation(() => ({ emails: { send: sendMock } })),
+jest.mock('nodemailer', () => ({
+  createTransport: jest.fn(() => ({ sendMail })),
 }));
 
 const RECEIPT = {
   to: ['ana@example.com'],
   subject: 'Comprobante de pago – Ana – Marzo 2026',
   text: 'body',
-  attachment: { filename: 'comprobante.pdf', content: Buffer.from('%PDF-1.4') },
+  attachment: {
+    filename: 'comprobante.pdf',
+    content: Buffer.from('%PDF-1.4'),
+  },
+};
+
+const GMAIL = {
+  GMAIL_USER: 'hostal@gmail.com',
+  GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
 };
 
 function serviceWith(env: Record<string, string | undefined>): MailService {
@@ -25,62 +34,72 @@ function serviceWith(env: Record<string, string | undefined>): MailService {
 }
 
 describe('MailService', () => {
-  beforeEach(() => sendMock.mockReset());
+  beforeEach(() => {
+    sendMail.mockReset();
+    jest.mocked(createTransport).mockClear();
+  });
 
-  it('sends the email with the PDF attached and returns the Resend id', async () => {
-    sendMock.mockResolvedValue({ data: { id: 'email-123' }, error: null });
-    const service = serviceWith({
-      RESEND_API_KEY: 're_test',
-      MAIL_FROM: 'Hostal <a@b.com>',
+  it('sends the email through Gmail SMTP with the PDF attached and returns the message id', async () => {
+    sendMail.mockResolvedValue({ messageId: '<id-1@gmail.com>' });
+
+    await expect(serviceWith(GMAIL).sendReceipt(RECEIPT)).resolves.toEqual({
+      id: '<id-1@gmail.com>',
     });
 
-    await expect(service.sendReceipt(RECEIPT)).resolves.toEqual({
-      id: 'email-123',
-    });
-
-    expect(sendMock).toHaveBeenCalledWith({
-      from: 'Hostal <a@b.com>',
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'smtp.gmail.com',
+        port: 587,
+        secure: false,
+        auth: { user: 'hostal@gmail.com', pass: 'abcd efgh ijkl mnop' },
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith({
+      from: '"Hostal Mayelewoo" <hostal@gmail.com>',
       to: ['ana@example.com'],
       subject: RECEIPT.subject,
       text: 'body',
       attachments: [
-        { filename: 'comprobante.pdf', content: RECEIPT.attachment.content },
+        {
+          filename: 'comprobante.pdf',
+          content: RECEIPT.attachment.content,
+          contentType: 'application/pdf',
+        },
       ],
     });
   });
 
+  it('uses MAIL_FROM as the sender when it is set', async () => {
+    sendMail.mockResolvedValue({ messageId: 'id' });
+
+    await serviceWith({
+      ...GMAIL,
+      MAIL_FROM: 'Hostal <hostal@gmail.com>',
+    }).sendReceipt(RECEIPT);
+
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'Hostal <hostal@gmail.com>' }),
+    );
+  });
+
   it.each([
-    ['RESEND_API_KEY', { MAIL_FROM: 'Hostal <a@b.com>' }],
-    ['MAIL_FROM', { RESEND_API_KEY: 're_test' }],
-    ['RESEND_API_KEY (empty)', { RESEND_API_KEY: '', MAIL_FROM: 'a@b.com' }],
+    ['GMAIL_USER', { GMAIL_APP_PASSWORD: 'secret' }],
+    ['GMAIL_APP_PASSWORD', { GMAIL_USER: 'hostal@gmail.com' }],
+    ['GMAIL_APP_PASSWORD (empty)', { ...GMAIL, GMAIL_APP_PASSWORD: '' }],
   ])('throws 503 when %s is missing', async (_missing, env) => {
     const promise = serviceWith(env).sendReceipt(RECEIPT);
 
     await expect(promise).rejects.toBeInstanceOf(ServiceUnavailableException);
     await expect(promise).rejects.toThrow('Envío de correo no configurado');
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(createTransport).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
   });
 
-  it('throws 502 when Resend returns an error', async () => {
-    sendMock.mockResolvedValue({
-      data: null,
-      error: { name: 'validation_error', message: 'bad' },
-    });
-    const promise = serviceWith({
-      RESEND_API_KEY: 're_test',
-      MAIL_FROM: 'a@b.com',
-    }).sendReceipt(RECEIPT);
-
-    await expect(promise).rejects.toBeInstanceOf(BadGatewayException);
-    await expect(promise).rejects.toThrow('No se pudo enviar el correo');
-  });
-
-  it('throws 502 when the request to Resend fails', async () => {
-    sendMock.mockRejectedValue(new Error('network down'));
-    const promise = serviceWith({
-      RESEND_API_KEY: 're_test',
-      MAIL_FROM: 'a@b.com',
-    }).sendReceipt(RECEIPT);
+  it('throws 502 when Gmail rejects the email or the connection fails', async () => {
+    sendMail.mockRejectedValue(
+      Object.assign(new Error('Invalid login'), { code: 'EAUTH' }),
+    );
+    const promise = serviceWith(GMAIL).sendReceipt(RECEIPT);
 
     await expect(promise).rejects.toBeInstanceOf(BadGatewayException);
     await expect(promise).rejects.toThrow('No se pudo enviar el correo');

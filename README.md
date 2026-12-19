@@ -26,8 +26,9 @@ JWT_SECRET=dev_secret_key_change_me
 ADMIN_EMAIL=admin@mayelewoo.com
 ADMIN_PASSWORD=admin123
 FRONTEND_URL=http://localhost:5500
-RESEND_API_KEY=re_xxxxxxxx
-MAIL_FROM="Hostal Mayelewoo <comprobantes@tu-dominio.com>"
+GMAIL_USER=hostal@gmail.com
+GMAIL_APP_PASSWORD="abcd efgh ijkl mnop"
+MAIL_FROM="Hostal Mayelewoo <hostal@gmail.com>"
 ```
 
 Notas:
@@ -35,7 +36,7 @@ Notas:
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
 - `JWT_SECRET` firma el token del login y lo valida `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) en los endpoints protegidos.
-- `RESEND_API_KEY` y `MAIL_FROM` habilitan el envío de comprobantes por email con [Resend](https://resend.com). `MAIL_FROM` debe usar un dominio verificado en Resend; sin dominio verificado, Resend solo entrega al email de la propia cuenta. Si falta alguna de las dos, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando.
+- `GMAIL_USER` y `GMAIL_APP_PASSWORD` habilitan el envío de comprobantes por email desde una cuenta de Gmail (SMTP `smtp.gmail.com:587`, no hace falta dominio propio). La contraseña es una [contraseña de aplicación](https://myaccount.google.com/apppasswords), que requiere la verificación en 2 pasos activada; no es la contraseña normal de la cuenta. `MAIL_FROM` es opcional (por defecto `"Hostal Mayelewoo" <GMAIL_USER>`). Si falta `GMAIL_USER` o `GMAIL_APP_PASSWORD`, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando. Gmail limita a unos 500 envíos por día.
 
 ## 4. Ejecutar en desarrollo
 
@@ -53,7 +54,7 @@ Rutas útiles:
 - Archivos subidos: `http://localhost:3000/uploads/...`
 - Enviar comprobante por email: `POST http://localhost:3000/api/comprobantes/enviar` (requiere `Authorization: Bearer <access_token>` del login)
   - `multipart/form-data` con `file` (PDF, máximo 5 MB), `tipo` (`pago` o `servicios`), `destinatarios` (1 o 2 emails; repetir el campo para el segundo), `cliente` y `periodo`.
-  - Respuestas: `201` enviado (`data.id` es el id de Resend), `400` validación, `401` sin token o token inválido, `502` Resend falló (`No se pudo enviar el correo`), `503` email no configurado.
+  - Respuestas: `201` enviado (`data.id` es el `messageId` del correo), `400` validación, `401` sin token o token inválido, `502` Gmail rechazó el envío o falló la conexión (`No se pudo enviar el correo`), `503` email no configurado.
 
 ## 5. Conectar con el frontend
 

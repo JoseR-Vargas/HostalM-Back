@@ -7,10 +7,10 @@ Branch: `feat/spec-01-envio-comprobantes-email` in both repos. Delivery: one PR 
 
 The approved spec `specs/01-envio-comprobantes-por-email.md` is the source of truth. Read it in full. Summary of requirement IDs:
 
-- S1: `POST /api/comprobantes/enviar` (multipart: `file`, `tipo`, `destinatarios`, `cliente`, `periodo`) sends the PDF with Resend. Responses 201/400/401/502/503 exactly as the spec's "Respuestas" table.
+- S1: `POST /api/comprobantes/enviar` (multipart: `file`, `tipo`, `destinatarios`, `cliente`, `periodo`) sends the PDF through Gmail SMTP (nodemailer). Responses 201/400/401/502/503 exactly as the spec's "Respuestas" table.
 - S2: protect the endpoint with the existing `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`); existing endpoints keep their current authentication.
 - S3: subjects `Comprobante de pago – {cliente} – {periodo}` / `Comprobante de servicios – {cliente} – {periodo}`; plain-text Spanish body; attachment keeps original filename.
-- S4: env vars `RESEND_API_KEY`, `MAIL_FROM`; missing → 503 `Envío de correo no configurado`; Resend failure → 502 `No se pudo enviar el correo`.
+- S4: env vars `GMAIL_USER`, `GMAIL_APP_PASSWORD`, optional `MAIL_FROM`; missing → 503 `Envío de correo no configurado`; Gmail/SMTP failure → 502 `No se pudo enviar el correo`.
 - S5: README documents env vars and endpoint.
 - S6: frontend inputs «Correo destinatario» and «Correo destinatario 2 (opcional)» on `/comprobante-pago` and `/comprobante-servicios`; optional, validated, deduplicated.
 - S7: click → validate → generate and download PDF → send same PDF only if recipients exist; «Enviando correo...» while sending; «Comprobante enviado a {emails}» or «El PDF se descargó, pero no se pudo enviar el correo».
@@ -23,10 +23,11 @@ The approved spec `specs/01-envio-comprobantes-por-email.md` is the source of tr
 | T1  | S2     | inline | done   | 8b3ffbb added a duplicate guard; reverted to the existing guard in the verification-fix commit |
 | T2  | S1,S3,S4 | inline | done | RED: 3 suites missing modules → GREEN; backend 5d02e3f |
 | T3  | S5     | inline | done   | README env + endpoint; backend 5d02e3f |
+| T6  | S1,S4,S5 | inline | done | Provider switch Resend → Gmail SMTP; RED: `Cannot find module 'resend'` after uninstall → GREEN 28/28 |
 | T4  | S8,S7  | inline (frontend) | done | RED: `expected undefined to be Blob{}` → GREEN; frontend b439fd7 |
 | T5  | S6,S7  | inline (frontend) | done | RED: 14 page tests + lib tests → GREEN; frontend e17cb8d |
 
-Route evidence: writes run inline; backend and frontend are sequential because the frontend consumes the backend contract and each unit is small. Risk: item 2 (auth guard on a new endpoint) and item 5 (new dependency `resend`) → one independent verifier at feature end.
+Route evidence: writes run inline; backend and frontend are sequential because the frontend consumes the backend contract and each unit is small. Risk: item 2 (auth guard on a new endpoint) and item 5 (new dependency `nodemailer`) → one independent verifier at feature end.
 
 ## Log
 
@@ -41,4 +42,8 @@ Route evidence: writes run inline; backend and frontend are sequential because t
 - L9: Known advisory: a file of exactly 5 MiB is rejected (busboy treats reaching the limit as exceeding it). Receipts are far smaller.
 - L10: Native review assessment (RDD on): backend base 0ad4d68 → `medium`, `review_due: false` (`under_budget`); frontend base 9615190 → `medium`, `review_due: false` (`under_budget`). No native review started.
 - L11: PRs opened: backend https://github.com/JoseR-Vargas/HostalM-Back/pull/3, frontend https://github.com/JoseR-Vargas/HostalM-Front/pull/18. Next: user review; before deploy set `RESEND_API_KEY` + `MAIL_FROM` (verified Resend domain) on the backend host, deploy backend before frontend.
+- L12 (2026-12-19, user, verbatim): "Esto no podemos hacerlo con Google. Así como yo tengo mi aplicación de reservas de Booking, que es gratis, no tengo que comprar ningún dominio."
+- L13: Verified: BookingApp_Back sends via Gmail SMTP (`smtp.gmail.com:587`, `GMAIL_USER`/`GMAIL_APP_PASSWORD`) on Vercel; this backend is on Vercel too (frontend `apiConfig.js`), and Vercel only blocks port 25. The original "Render blocks SMTP" premise was wrong.
+- L14 (2026-12-19, user, verbatim): "si haz el cambio"
+- L15: Switched `MailService` to nodemailer 10 (own types; `resend` removed): `smtp.gmail.com:587` STARTTLS, 10 s timeouts, awaited send, `MAIL_FROM` optional (default `"Hostal Mayelewoo" <GMAIL_USER>`). Endpoint contract and frontend unchanged. Spec S4/decisions/risks and README updated.
 

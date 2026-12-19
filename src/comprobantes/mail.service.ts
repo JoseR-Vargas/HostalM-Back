@@ -5,10 +5,15 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Resend } from 'resend';
+import { createTransport } from 'nodemailer';
 
 export const MAIL_NOT_CONFIGURED_MESSAGE = 'Envío de correo no configurado';
 export const MAIL_SEND_FAILED_MESSAGE = 'No se pudo enviar el correo';
+
+// Gmail SMTP submission with STARTTLS. Vercel only blocks outbound port 25.
+const GMAIL_SMTP = { host: 'smtp.gmail.com', port: 587, secure: false };
+// Fail fast instead of hanging until the serverless function times out.
+const SMTP_TIMEOUT_MS = 10_000;
 
 export interface ReceiptMail {
   to: string[];
@@ -17,7 +22,7 @@ export interface ReceiptMail {
   attachment: { filename: string; content: Buffer };
 }
 
-/** Sends receipt emails through the Resend HTTP API. */
+/** Sends receipt emails from the hostel's Gmail account (app password). */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -30,42 +35,49 @@ export class MailService {
     text,
     attachment,
   }: ReceiptMail): Promise<{ id: string }> {
-    const apiKey = this.configService.get<string>('RESEND_API_KEY');
-    const from = this.configService.get<string>('MAIL_FROM');
+    const user = this.configService.get<string>('GMAIL_USER');
+    const pass = this.configService.get<string>('GMAIL_APP_PASSWORD');
 
-    if (!apiKey || !from) {
+    if (!user || !pass) {
       this.logger.error(
-        'RESEND_API_KEY and MAIL_FROM are required to send emails',
+        'GMAIL_USER and GMAIL_APP_PASSWORD are required to send emails',
       );
       throw new ServiceUnavailableException(MAIL_NOT_CONFIGURED_MESSAGE);
     }
 
-    let result: Awaited<ReturnType<Resend['emails']['send']>>;
+    const from =
+      this.configService.get<string>('MAIL_FROM') ||
+      `"Hostal Mayelewoo" <${user}>`;
+    const transporter = createTransport({
+      ...GMAIL_SMTP,
+      auth: { user, pass },
+      connectionTimeout: SMTP_TIMEOUT_MS,
+      greetingTimeout: SMTP_TIMEOUT_MS,
+      socketTimeout: SMTP_TIMEOUT_MS,
+    });
+
     try {
-      result = await new Resend(apiKey).emails.send({
+      // Awaited on purpose: on serverless hosts work after the response is not guaranteed to run.
+      const info = await transporter.sendMail({
         from,
         to,
         subject,
         text,
         attachments: [
-          { filename: attachment.filename, content: attachment.content },
+          {
+            filename: attachment.filename,
+            content: attachment.content,
+            contentType: 'application/pdf',
+          },
         ],
       });
+      return { id: info.messageId };
     } catch (error) {
       this.logger.error(
-        'Request to Resend failed',
+        'Gmail SMTP failed to send the receipt',
         error instanceof Error ? error.stack : String(error),
       );
       throw new BadGatewayException(MAIL_SEND_FAILED_MESSAGE);
     }
-
-    if (result.error || !result.data) {
-      this.logger.error(
-        `Resend rejected the email: ${result.error?.name} ${result.error?.message}`,
-      );
-      throw new BadGatewayException(MAIL_SEND_FAILED_MESSAGE);
-    }
-
-    return { id: result.data.id };
   }
 }
