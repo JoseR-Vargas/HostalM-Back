@@ -34,7 +34,7 @@ Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
-- `JWT_SECRET` es obligatorio: firma el token del login y lo valida el guard de los endpoints protegidos. Sin él, la aplicación no arranca.
+- `JWT_SECRET` firma el token del login y lo valida `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) en los endpoints protegidos.
 - `RESEND_API_KEY` y `MAIL_FROM` habilitan el envío de comprobantes por email con [Resend](https://resend.com). `MAIL_FROM` debe usar un dominio verificado en Resend; sin dominio verificado, Resend solo entrega al email de la propia cuenta. Si falta alguna de las dos, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando.
 
 ## 4. Ejecutar en desarrollo

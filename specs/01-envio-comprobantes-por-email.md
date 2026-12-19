@@ -7,14 +7,14 @@
 
 ## Por qué existe esta spec
 
-Hoy los comprobantes (`/comprobante-pago` y `/comprobante-servicios`) se generan solo en el navegador con `html2pdf.js` (`Hostal_Mayelewoo_Frontend/src/lib/pdf.js`). El backend no envía correos y ningún endpoint usa autenticación.
+Hoy los comprobantes (`/comprobante-pago` y `/comprobante-servicios`) se generan solo en el navegador con `html2pdf.js` (`Hostal_Mayelewoo_Frontend/src/lib/pdf.js`). El backend no envía correos. El único guard JWT existente es `src/auth/guards/jwt-auth.guard.ts`, usado por `calculos-medidor`.
 
 Esta spec cubre los dos repositorios:
 
 - **Backend** (este repo): un endpoint nuevo que recibe el PDF ya generado y lo envía con Resend.
 - **Frontend** (`../Hostal_Mayelewoo_Frontend`): campos de correo en los dos formularios, más la subida del mismo PDF que se descarga.
 
-El endpoint es el primero del backend protegido con JWT. Un endpoint público que envía correos a cualquier dirección serviría para mandar spam desde nuestro dominio.
+El endpoint nuevo se protege con ese mismo guard JWT. Un endpoint público que envía correos a cualquier dirección serviría para mandar spam desde nuestro dominio.
 
 ## Alcance
 
@@ -22,7 +22,7 @@ El endpoint es el primero del backend protegido con JWT. Un endpoint público qu
 
 - Endpoint `POST /api/comprobantes/enviar` en un módulo nuevo `src/comprobantes/`.
 - Envío con Resend (API HTTP) y el PDF adjunto.
-- El primer guard JWT del backend (`JwtStrategy` + `JwtAuthGuard`), aplicado solo a este endpoint.
+- Protección del endpoint con el `JwtAuthGuard` existente (`src/auth/guards/jwt-auth.guard.ts`).
 - Variables de entorno nuevas: `RESEND_API_KEY` y `MAIL_FROM`.
 - Asunto y cuerpo fijos según el tipo de comprobante (`pago` | `servicios`).
 - En los dos formularios del frontend: inputs fijos «Correo destinatario» y «Correo destinatario 2 (opcional)», ambos opcionales.
@@ -117,10 +117,10 @@ Reglas de validación (en `src/lib/receipts.js`):
 ### Backend (este repo)
 
 1. Instalar `resend` y agregar `RESEND_API_KEY` y `MAIL_FROM` al ejemplo de `.env` del `README.md`.
-2. Crear `src/auth/jwt.strategy.ts` (`passport-jwt`, secreto `JWT_SECRET`, token tomado del header Bearer) y `src/auth/jwt-auth.guard.ts`. Registrar la estrategia en `AuthModule` y exportar el guard. Ningún endpoint existente cambia. Test: el guard rechaza una petición sin token y acepta un token firmado.
+2. Reutilizar el `JwtAuthGuard` existente (`src/auth/guards/jwt-auth.guard.ts`, Bearer + `JWT_SECRET`), registrado como provider del módulo nuevo igual que en `CalculosMedidorModule`. Ningún endpoint existente cambia. Test: sin token, con token de otro secreto, vencido o con esquema distinto de `Bearer` responde 401.
 3. Crear `src/comprobantes/mail.service.ts`, que envuelve el SDK de Resend con un método `sendReceipt({ to, subject, text, attachment })`. Si faltan las variables de entorno, lanza `ServiceUnavailableException`. Si Resend falla, lanza `BadGatewayException`. Tests unitarios con el SDK mockeado.
 4. Crear `src/comprobantes/dto/enviar-comprobante.dto.ts` y una función pura que arma el asunto y el cuerpo según `tipo`, `cliente` y `periodo`. Test unitario de los dos asuntos.
-5. Crear `src/comprobantes/comprobantes.controller.ts` con `POST comprobantes/enviar`, `@UseGuards(JwtAuthGuard)`, `FileInterceptor('file')` con `memoryStorage` y límite de 5 MB, validación de mimetype `application/pdf`, normalización de `destinatarios` (string o array; trim, deduplicación, de 1 a 2) y llamada a `MailService`. Crear `src/comprobantes/comprobantes.module.ts` y registrarlo en `AppModule`. Tests de controlador para 201, 400, 401, 502 y 503 con `MailService` mockeado.
+5. Crear `src/comprobantes/comprobantes.controller.ts` con `POST comprobantes/enviar`, `@UseGuards(JwtAuthGuard)`, `FileInterceptor('file')` en memoria con límite de 5 MB, validación de mimetype `application/pdf`, normalización de `destinatarios` (string o array; trim, deduplicación, de 1 a 2) y llamada a `MailService`. Crear `src/comprobantes/comprobantes.module.ts` y registrarlo en `AppModule`. Tests de controlador para 201, 400, 401, 502 y 503 con `MailService` mockeado.
 6. Documentar el endpoint en la sección «Rutas útiles» del `README.md`.
 
 ### Frontend (`../Hostal_Mayelewoo_Frontend`)
@@ -143,7 +143,7 @@ Reglas de validación (en `src/lib/receipts.js`):
 - [ ] Sin `RESEND_API_KEY` o sin `MAIL_FROM` responde 503 con `Envío de correo no configurado`.
 - [ ] Si Resend falla, responde 502 con `No se pudo enviar el correo`.
 - [ ] El asunto es `Comprobante de pago – {cliente} – {periodo}` para `pago` y `Comprobante de servicios – {cliente} – {periodo}` para `servicios`.
-- [ ] Los endpoints existentes (`vouchers`, `contadores`, `calculos-medidor`, `auth`) siguen respondiendo sin token, igual que antes.
+- [ ] Los endpoints existentes (`vouchers`, `contadores`, `calculos-medidor`, `auth`) mantienen su autenticación actual, sin cambios.
 - [ ] En `/comprobante-pago` y `/comprobante-servicios` aparecen los inputs «Correo destinatario» y «Correo destinatario 2 (opcional)».
 - [ ] Si los dos correos están vacíos, el clic descarga el PDF y no hace ninguna petición a `/api/comprobantes/enviar`.
 - [ ] Con 1 o 2 correos válidos, el clic descarga el PDF y envía ese mismo PDF a esos destinatarios.
@@ -163,7 +163,8 @@ Reglas de validación (en `src/lib/receipts.js`):
 - **No:** regenerar el PDF en el backend, porque duplicaría la plantilla y sumaría una librería de PDF.
 - **Sí:** los correos son opcionales, así el flujo actual (solo descargar) no cambia.
 - **Sí:** la descarga ocurre antes del envío y no depende de él. Un fallo de correo nunca bloquea el comprobante local.
-- **Sí:** JWT del login admin solo en este endpoint, porque un endpoint público de envío de correos es un relay de spam.
+- **Sí:** JWT del login admin en este endpoint, porque un endpoint público de envío de correos es un relay de spam.
+- **Sí:** reutilizar el `JwtAuthGuard` existente (`src/auth/guards/jwt-auth.guard.ts`). Se descubrió durante la implementación; una segunda estrategia de passport duplicaría el mismo control con otra forma.
 - **No:** proteger ahora los endpoints existentes, porque cambiaría el comportamiento de otras pantallas. Queda para otra spec.
 - **No:** público con rate limit. Seguiría expuesto y necesitaría infraestructura nueva.
 - **Sí:** dos inputs fijos, porque la validación por campo es simple y los errores son claros.

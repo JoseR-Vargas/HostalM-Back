@@ -14,7 +14,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EnviarComprobanteDto } from './dto/enviar-comprobante.dto';
 import { MailService } from './mail.service';

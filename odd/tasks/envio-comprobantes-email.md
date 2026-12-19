@@ -8,7 +8,7 @@ Branch: `feat/spec-01-envio-comprobantes-email` in both repos. Delivery: one PR 
 The approved spec `specs/01-envio-comprobantes-por-email.md` is the source of truth. Read it in full. Summary of requirement IDs:
 
 - S1: `POST /api/comprobantes/enviar` (multipart: `file`, `tipo`, `destinatarios`, `cliente`, `periodo`) sends the PDF with Resend. Responses 201/400/401/502/503 exactly as the spec's "Respuestas" table.
-- S2: JWT guard (`JwtStrategy` + `JwtAuthGuard`) only on that endpoint; existing endpoints keep responding without token.
+- S2: protect the endpoint with the existing `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`); existing endpoints keep their current authentication.
 - S3: subjects `Comprobante de pago – {cliente} – {periodo}` / `Comprobante de servicios – {cliente} – {periodo}`; plain-text Spanish body; attachment keeps original filename.
 - S4: env vars `RESEND_API_KEY`, `MAIL_FROM`; missing → 503 `Envío de correo no configurado`; Resend failure → 502 `No se pudo enviar el correo`.
 - S5: README documents env vars and endpoint.
@@ -20,16 +20,23 @@ The approved spec `specs/01-envio-comprobantes-por-email.md` is the source of tr
 
 | ID  | Specs  | Route  | Status | Evidence |
 | --- | ------ | ------ | ------ | -------- |
-| T1  | S2     | inline | todo   |          |
-| T2  | S1,S3,S4 | inline | todo |          |
-| T3  | S5     | inline | todo   |          |
-| T4  | S8,S7  | inline (frontend) | todo |  |
-| T5  | S6,S7  | inline (frontend) | todo |  |
+| T1  | S2     | inline | done   | 8b3ffbb added a duplicate guard; reverted to the existing guard in the verification-fix commit |
+| T2  | S1,S3,S4 | inline | done | RED: 3 suites missing modules → GREEN; backend 5d02e3f |
+| T3  | S5     | inline | done   | README env + endpoint; backend 5d02e3f |
+| T4  | S8,S7  | inline (frontend) | done | RED: `expected undefined to be Blob{}` → GREEN; frontend b439fd7 |
+| T5  | S6,S7  | inline (frontend) | done | RED: 14 page tests + lib tests → GREEN; frontend e17cb8d |
 
-Route evidence: writes run inline; backend and frontend are sequential because the frontend consumes the backend contract and each unit is small. Risk: item 2 (new auth guard) and item 5 (new dependency `resend`) → one independent verifier at feature end.
+Route evidence: writes run inline; backend and frontend are sequential because the frontend consumes the backend contract and each unit is small. Risk: item 2 (auth guard on a new endpoint) and item 5 (new dependency `resend`) → one independent verifier at feature end.
 
 ## Log
 
 - L1 (2026-12-19, user, verbatim): "Este repositorio en el área de https://hostalmayelewoo.netlify.app/comprobante-servicios Se generen comprobantes de servicio. Quiero hacer una implementación la cual En el formulario se puede ingresar un correo del destinatario a quien se le está haciendo el comprobante. que se puedan ingresar máximo hasta dos correo. Y cuando se haga clic en el botón de generar el comprobante, este mismo sea enviado al correo colocado en el destino y se descargue automáticamente en el navegador para que se guarde en el ordenador de manera local. y también implementarlo para este endpoint. https://hostalmayelewoo.netlify.app/comprobante-pago"
 - L2 (2026-12-19, user, verbatim): "ok dale el flujo ccompleto No te pares por mí. Comitea lo que tengas que comitear. Haz el flujo completo del desarrollo, haz las pruebas y haz el mismo PR para que yo lo revise. Dale para adelante, no te pares."
 - L3: Backend branched from `origin/master` (0ad4d68). Local branch `fix/cors-netlify-previews` (commit 4adec2c, unpushed) is NOT included.
+- L4: Backend checks: `npx jest` 6 suites / 25 tests green; `tsc --noEmit` clean; `nest build` ok; eslint clean on new files (repo baseline has pre-existing lint errors elsewhere).
+- L5: Frontend checks: `npx vitest run` 41 files / 460 tests green (baseline 40/435); `vite build` ok; Playwright full suite 187/188 (the 1 failure, `redirects` dashboard-calculator for admin, passes in isolation with and without this change: load flake); new e2e proves the emailed attachment is byte-identical to the downloaded PDF.
+- L6: Gotcha: Vitest treats a function returned from `beforeEach` as teardown; `beforeEach(() => mock.mockResolvedValue(x))` returns the mock and calls it after every test. Use braces.
+- L7: Deviation note: the frontend production backend is Vercel (`src/lib/apiConfig.js`), not Render; the SMTP-port rationale still favors Resend's HTTP API.
+- L8: Independent verifier (backend): S1-S5 met, no blockers. Finding: `master` (after PR #2) already had `src/auth/guards/jwt-auth.guard.ts` with `@Public` support; the new `JwtStrategy`/`JwtAuthGuard` duplicated it. Fix: removed them, restored `auth.module.ts`, `ComprobantesModule` provides the existing guard (same pattern as `CalculosMedidorModule`). This also removes the new fail-at-boot behavior without `JWT_SECRET`. Spec text updated (S2, plan step 2, criteria wording). Verifier probes added as regression tests (other secret, expired, non-Bearer scheme, unauthenticated 6 MB upload never reaches multer, duplicates counted after dedup, tipo/cliente messages, empty RESEND_API_KEY). Backend `npx jest` 6 suites / 28 tests green.
+- L9: Known advisory: a file of exactly 5 MiB is rejected (busboy treats reaching the limit as exceeding it). Receipts are far smaller.
+

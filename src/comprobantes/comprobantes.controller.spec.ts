@@ -6,11 +6,10 @@ import {
 } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
-import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { JwtStrategy } from '../auth/jwt.strategy';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { ComprobantesController } from './comprobantes.controller';
 import { MailService, ReceiptMail } from './mail.service';
@@ -37,11 +36,13 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
           ignoreEnvFile: true,
           load: [() => ({ JWT_SECRET: SECRET })],
         }),
-        PassportModule,
         JwtModule.register({ secret: SECRET }),
       ],
       controllers: [ComprobantesController],
-      providers: [JwtStrategy, { provide: MailService, useValue: mailService }],
+      providers: [
+        JwtAuthGuard,
+        { provide: MailService, useValue: mailService },
+      ],
     }).compile();
 
     app = moduleRef.createNestApplication();
@@ -100,6 +101,48 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     expect(mailService.sendReceipt).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'signed with another secret',
+      () => `Bearer ${new JwtService({ secret: 'other' }).sign({ sub: '1' })}`,
+    ],
+    [
+      'expired',
+      () =>
+        `Bearer ${new JwtService({ secret: SECRET }).sign({
+          sub: '1',
+          exp: Math.floor(Date.now() / 1000) - 10,
+        })}`,
+    ],
+    ['sent with a non-Bearer scheme', () => `Token ${token}`],
+  ])(
+    'responds 401 with a token %s and does not send',
+    async (_case, header) => {
+      await withPdf(
+        validFields(
+          request(app.getHttpServer()).post(URL).set('Authorization', header()),
+        ),
+      ).expect(401);
+      expect(mailService.sendReceipt).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an unauthenticated upload before parsing the file', async () => {
+    const big = Buffer.alloc(6 * 1024 * 1024, 1);
+    const status = await validFields(request(app.getHttpServer()).post(URL))
+      .attach('file', big, {
+        filename: FILENAME,
+        contentType: 'application/pdf',
+      })
+      .then((res) => res.status)
+      .catch((error: NodeJS.ErrnoException) => error.code);
+
+    // The guard answers 401 (or the socket is reset while the body is still uploading);
+    // multer never reaches its 5 MB check, which would answer 400.
+    expect([401, 'ECONNRESET', 'EPIPE']).toContain(status);
+    expect(mailService.sendReceipt).not.toHaveBeenCalled();
+  });
+
   it('responds 201 and sends the PDF with its original filename', async () => {
     const res = await withPdf(validFields(authed())).expect(201);
 
@@ -138,6 +181,17 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     expect(sentMail().to).toEqual(['ana@example.com']);
   });
 
+  it('removes duplicates before counting the recipients', async () => {
+    await withPdf(
+      validFields(authed(), [
+        'a@example.com',
+        'b@example.com',
+        ' A@example.com ',
+      ]),
+    ).expect(201);
+    expect(sentMail().to).toEqual(['a@example.com', 'b@example.com']);
+  });
+
   it('responds 400 with 3 recipients and does not send', async () => {
     const res = await withPdf(
       validFields(authed(), [
@@ -162,13 +216,19 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
   });
 
   it('responds 400 with an invalid tipo or empty cliente', async () => {
-    await withPdf(
+    const res = await withPdf(
       authed()
         .field('tipo', 'otro')
         .field('cliente', '')
         .field('periodo', 'Marzo 2026')
         .field('destinatarios', 'ana@example.com'),
     ).expect(400);
+    expect(bodyOf(res).message).toEqual(
+      expect.arrayContaining([
+        'Tipo debe ser "pago" o "servicios"',
+        'Cliente es requerido',
+      ]),
+    );
     expect(mailService.sendReceipt).not.toHaveBeenCalled();
   });
 

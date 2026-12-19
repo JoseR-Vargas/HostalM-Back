@@ -52,6 +52,7 @@ describe('MailService', () => {
   it.each([
     ['RESEND_API_KEY', { MAIL_FROM: 'Hostal <a@b.com>' }],
     ['MAIL_FROM', { RESEND_API_KEY: 're_test' }],
+    ['RESEND_API_KEY (empty)', { RESEND_API_KEY: '', MAIL_FROM: 'a@b.com' }],
   ])('throws 503 when %s is missing', async (_missing, env) => {
     const promise = serviceWith(env).sendReceipt(RECEIPT);
 
