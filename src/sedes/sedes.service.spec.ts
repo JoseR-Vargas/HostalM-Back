@@ -306,13 +306,14 @@ describe('SedesService', () => {
   });
 
   describe('migrarSedeDeUnidades', () => {
+    // A malformed text value would make $toObjectId throw and stop the server from starting.
     it('converts the sede of units stored as text into an ObjectId, once', async () => {
       unidadModel.collection.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
       await expect(service.migrarSedeDeUnidades()).resolves.toBe(2);
 
       expect(unidadModel.collection.updateMany).toHaveBeenCalledWith(
-        { sede: { $type: 'string' } },
+        { sede: { $type: 'string', $regex: /^[0-9a-fA-F]{24}$/ } },
         [{ $set: { sede: { $toObjectId: '$sede' } } }],
       );
     });

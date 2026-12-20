@@ -165,7 +165,8 @@ export class SedesService {
    */
   async migrarSedeDeUnidades(): Promise<number> {
     const { modifiedCount } = await this.unidadModel.collection.updateMany(
-      { sede: { $type: 'string' } },
+      // Only valid 24-hex ids: a malformed value would make $toObjectId throw and abort startup.
+      { sede: { $type: 'string', $regex: /^[0-9a-fA-F]{24}$/ } },
       [{ $set: { sede: { $toObjectId: '$sede' } } }],
     );
     if (modifiedCount > 0) {
