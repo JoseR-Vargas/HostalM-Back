@@ -19,6 +19,7 @@ export interface ReceiptMail {
   to: string[];
   subject: string;
   text: string;
+  html: string;
   attachment: { filename: string; content: Buffer };
 }
 
@@ -33,6 +34,7 @@ export class MailService {
     to,
     subject,
     text,
+    html,
     attachment,
   }: ReceiptMail): Promise<{ id: string }> {
     const user = this.configService.get<string>('GMAIL_USER')?.trim();
@@ -51,6 +53,9 @@ export class MailService {
     const from =
       this.configService.get<string>('MAIL_FROM') ||
       `"Hostal Mayelewoo" <${user}>`;
+    // An explicit reply address lets clients answer, which also helps Gmail trust the sender.
+    const replyTo =
+      this.configService.get<string>('MAIL_REPLY_TO')?.trim() || user;
     const transporter = createTransport({
       ...GMAIL_SMTP,
       auth: { user, pass },
@@ -63,9 +68,11 @@ export class MailService {
       // Awaited on purpose: on serverless hosts work after the response is not guaranteed to run.
       const info = await transporter.sendMail({
         from,
+        replyTo,
         to,
         subject,
         text,
+        html,
         attachments: [
           {
             filename: attachment.filename,
@@ -74,6 +81,10 @@ export class MailService {
           },
         ],
       });
+      // Gmail accepting the message is not proof of delivery; keep its verdict per recipient.
+      this.logger.log(
+        `Receipt mail ${info.messageId} accepted=${JSON.stringify(info.accepted)} rejected=${JSON.stringify(info.rejected)} response="${info.response}"`,
+      );
       return { id: info.messageId };
     } catch (error) {
       this.logger.error(

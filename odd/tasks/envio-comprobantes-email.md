@@ -53,3 +53,7 @@ Route evidence: writes run inline; backend and frontend are sequential because t
 
 - L20 (2026-12-19, user, verbatim): "Te autorizo a hacer una prueba real contra producción."
 - L21: Production test: login 201; `POST /api/comprobantes/enviar` → 201 in ~1 s with Gmail messageId; CORS preflight from https://hostalmayelewoo.netlify.app → 204 with Authorization allowed. Production delivery works; the earlier failure was most likely a send before the Vercel redeploy with the Gmail variables, a self-send that Gmail shows only in Sent, or spam.
+- L22 (2026-12-19, user, verbatim): "si, llegan al spam, por que es ? de que manera se puede hacer que no llegue al spam"
+- L23: Diagnosis: local SMTP verify OK, Gmail `250 2.0.0 OK`, endpoint 201; test mails land in Spam (new Gmail sender with no reputation, text-only automated mail with PDF, generic subject). Authentication is not the cause (Gmail signs DKIM/SPF).
+- L24 (2026-12-19, user, verbatim): "si dale"
+- L25: Deliverability changes: HTML body (client/period escaped) alongside plain text, `Reply-To` (`MAIL_REPLY_TO` or `GMAIL_USER`), subject `Hostal Mayelewoo – Comprobante de {tipo} {periodo} – {cliente}`, log of Gmail `accepted`/`rejected`/`response`. RED 8 failing → GREEN backend jest 32. Spec and README updated. Spam placement is reduced, not eliminated; recipients marking «No es spam» weighs most.

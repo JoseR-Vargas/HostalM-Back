@@ -16,6 +16,7 @@ const RECEIPT = {
   to: ['ana@example.com'],
   subject: 'Comprobante de pago – Ana – Marzo 2026',
   text: 'body',
+  html: '<p>body</p>',
   attachment: {
     filename: 'comprobante.pdf',
     content: Buffer.from('%PDF-1.4'),
@@ -56,9 +57,11 @@ describe('MailService', () => {
     );
     expect(sendMail).toHaveBeenCalledWith({
       from: '"Hostal Mayelewoo" <hostal@gmail.com>',
+      replyTo: 'hostal@gmail.com',
       to: ['ana@example.com'],
       subject: RECEIPT.subject,
       text: 'body',
+      html: '<p>body</p>',
       attachments: [
         {
           filename: 'comprobante.pdf',
@@ -94,6 +97,19 @@ describe('MailService', () => {
 
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({ from: 'Hostal <hostal@gmail.com>' }),
+    );
+  });
+
+  it('uses MAIL_REPLY_TO as the reply address when it is set', async () => {
+    sendMail.mockResolvedValue({ messageId: 'id' });
+
+    await serviceWith({
+      ...GMAIL,
+      MAIL_REPLY_TO: ' recepcion@example.com ',
+    }).sendReceipt(RECEIPT);
+
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ replyTo: 'recepcion@example.com' }),
     );
   });
 
