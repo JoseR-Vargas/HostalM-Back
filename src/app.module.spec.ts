@@ -3,7 +3,7 @@ import { AuthService } from './auth/auth.service';
 import { SedesService } from './sedes/sedes.service';
 
 describe('AppModule.onModuleInit', () => {
-  it('creates the initial admin user and then ensures the principal sede', async () => {
+  it('creates the admin user, migrates stored units, then ensures the principal sede', async () => {
     const calls: string[] = [];
     const authService = {
       createInitialUser: jest.fn(() => {
@@ -16,10 +16,14 @@ describe('AppModule.onModuleInit', () => {
         calls.push('sede');
         return Promise.resolve();
       }),
+      migrarSedeDeUnidades: jest.fn(() => {
+        calls.push('migracion');
+        return Promise.resolve(0);
+      }),
     } as unknown as SedesService;
 
     await new AppModule(authService, sedesService).onModuleInit();
 
-    expect(calls).toEqual(['admin', 'sede']);
+    expect(calls).toEqual(['admin', 'migracion', 'sede']);
   });
 });

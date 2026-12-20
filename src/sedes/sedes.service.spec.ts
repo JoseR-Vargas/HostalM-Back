@@ -29,6 +29,7 @@ describe('SedesService', () => {
     find: jest.fn(),
     findById: jest.fn(),
     create: jest.fn(),
+    collection: { updateMany: jest.fn() },
   };
   const config = { get: jest.fn() };
 
@@ -301,6 +302,25 @@ describe('SedesService', () => {
       ).rejects.toThrow(
         new ConflictException('Ya existe Habitación 4 en esta sede'),
       );
+    });
+  });
+
+  describe('migrarSedeDeUnidades', () => {
+    it('converts the sede of units stored as text into an ObjectId, once', async () => {
+      unidadModel.collection.updateMany.mockResolvedValue({ modifiedCount: 2 });
+
+      await expect(service.migrarSedeDeUnidades()).resolves.toBe(2);
+
+      expect(unidadModel.collection.updateMany).toHaveBeenCalledWith(
+        { sede: { $type: 'string' } },
+        [{ $set: { sede: { $toObjectId: '$sede' } } }],
+      );
+    });
+
+    it('does nothing when every unit is already migrated', async () => {
+      unidadModel.collection.updateMany.mockResolvedValue({ modifiedCount: 0 });
+
+      await expect(service.migrarSedeDeUnidades()).resolves.toBe(0);
     });
   });
 

@@ -158,6 +158,22 @@ export class SedesService {
     }
   }
 
+  /**
+   * Units created before the schema fix stored `sede` as text. Converts those values to ObjectId in
+   * place (raw collection, so mongoose casting does not hide them). Running it again changes nothing.
+   * Returns how many units were converted.
+   */
+  async migrarSedeDeUnidades(): Promise<number> {
+    const { modifiedCount } = await this.unidadModel.collection.updateMany(
+      { sede: { $type: 'string' } },
+      [{ $set: { sede: { $toObjectId: '$sede' } } }],
+    );
+    if (modifiedCount > 0) {
+      this.logger.log(`Unidades migradas a ObjectId: ${modifiedCount}`);
+    }
+    return modifiedCount;
+  }
+
   /** Creates Hostal Mayelewoo once; a renamed principal sede is not recreated. */
   async asegurarSedePrincipal(): Promise<void> {
     const existente = await this.sedeModel.findOne({ principal: true });

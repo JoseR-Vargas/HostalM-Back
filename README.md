@@ -37,6 +37,7 @@ Notas:
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
 - `SEDE_PRINCIPAL_DIRECCION` es opcional. Al iniciar, si no existe la sede principal, se crea «Hostal Mayelewoo» con esa dirección (o `Dirección pendiente` si la variable no está). No se vuelve a crear aunque el admin la renombre.
+- Al iniciar, las unidades guardadas con la sede como texto (creadas antes de la corrección del tipo) se convierten una sola vez a ObjectId. Si no hay ninguna, no se modifica nada.
 - `JWT_SECRET` firma el token del login y lo valida `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) en los endpoints protegidos.
 - `GMAIL_USER` y `GMAIL_APP_PASSWORD` habilitan el envío de comprobantes por email desde una cuenta de Gmail (SMTP `smtp.gmail.com:587`, no hace falta dominio propio). La contraseña es una [contraseña de aplicación](https://myaccount.google.com/apppasswords), que requiere la verificación en 2 pasos activada; no es la contraseña normal de la cuenta. `MAIL_FROM` es opcional (por defecto `"Hostal Mayelewoo" <GMAIL_USER>`). `MAIL_REPLY_TO` es opcional (por defecto `GMAIL_USER`). Los primeros correos de una cuenta nueva suelen caer en Spam: marcalos como «No es spam» y agregá el remitente a contactos. Si falta `GMAIL_USER` o `GMAIL_APP_PASSWORD`, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando. Gmail limita a unos 500 envíos por día.
 

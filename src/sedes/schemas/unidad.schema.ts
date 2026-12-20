@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export const TIPOS_UNIDAD = ['habitacion', 'apartamento'] as const;
 export type TipoUnidad = (typeof TIPOS_UNIDAD)[number];
@@ -8,7 +8,13 @@ export type UnidadDocument = HydratedDocument<Unidad>;
 
 @Schema({ timestamps: true, collection: 'unidades' })
 export class Unidad {
-  @Prop({ type: Types.ObjectId, ref: 'Sede', required: true, index: true })
+  // `Schema.Types.ObjectId`: `Types.ObjectId` would make the path Mixed and store whatever arrives.
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Sede',
+    required: true,
+    index: true,
+  })
   sede: Types.ObjectId;
 
   @Prop({ type: String, required: true, enum: TIPOS_UNIDAD })

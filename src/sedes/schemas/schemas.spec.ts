@@ -18,6 +18,10 @@ describe('sedes schemas', () => {
     ]);
   });
 
+  it('stores the sede of a unit as a real ObjectId (not Mixed)', () => {
+    expect(UnidadSchema.path('sede').instance).toBe('ObjectId');
+  });
+
   it('only accepts the two unit types', () => {
     expect(UnidadSchema.path('tipo').options.enum).toEqual([
       'habitacion',

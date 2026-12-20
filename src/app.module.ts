@@ -43,6 +43,8 @@ export class AppModule implements OnModuleInit {
   async onModuleInit() {
     // Crear usuario administrador inicial
     await this.authService.createInitialUser();
+    // Convertir a ObjectId las unidades guardadas con la sede como texto
+    await this.sedesService.migrarSedeDeUnidades();
     // Crear la sede principal (Hostal Mayelewoo) si todavía no existe
     await this.sedesService.asegurarSedePrincipal();
   }
