@@ -8,7 +8,9 @@ import { ContadoresModule } from './contadores/contadores.module';
 import { VouchersModule } from './vouchers/vouchers.module';
 import { CalculosMedidorModule } from './calculos-medidor/calculos-medidor.module';
 import { ComprobantesModule } from './comprobantes/comprobantes.module';
+import { SedesModule } from './sedes/sedes.module';
 import { AuthService } from './auth/auth.service';
+import { SedesService } from './sedes/sedes.service';
 import { databaseConfig } from './config/database.config';
 
 @Module({
@@ -27,15 +29,21 @@ import { databaseConfig } from './config/database.config';
     VouchersModule,
     CalculosMedidorModule,
     ComprobantesModule,
+    SedesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
 export class AppModule implements OnModuleInit {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private sedesService: SedesService,
+  ) {}
 
   async onModuleInit() {
     // Crear usuario administrador inicial
     await this.authService.createInitialUser();
+    // Crear la sede principal (Hostal Mayelewoo) si todavía no existe
+    await this.sedesService.asegurarSedePrincipal();
   }
 }
