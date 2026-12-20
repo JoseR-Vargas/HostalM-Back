@@ -103,7 +103,7 @@ describe('SedesService', () => {
         apellido: 'Martínez',
         dni: '12.345.678',
         email: 'jennifer@example.com',
-        email2: undefined,
+        email2: null,
         fechaEntrada,
       });
       expect(sede.unidades[1].inquilino).toBeNull();

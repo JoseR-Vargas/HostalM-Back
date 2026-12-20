@@ -65,7 +65,7 @@ Rutas útiles:
   - `POST /api/sedes/:id/unidades` con `{ tipo, identificador }` (`tipo`: `habitacion` o `apartamento`; `identificador`: «3», «2A»…) → `201`.
   - `PATCH /api/unidades/:id` con `{ tipo?, identificador?, activa? }` → `200`.
   - Errores: `400` validación o id inválido, `401` sin token, `404` (`Sede no encontrada` / `Unidad no encontrada`), `409` (`Ya existe una sede con ese nombre`, `Ya existe Apartamento 2A en esta sede`, `La sede está inactiva`). Los nombres de sede y los identificadores no distinguen mayúsculas.
-  - Cada unidad de `GET /api/sedes` trae `inquilino`: el inquilino vigente (`_id`, `nombre`, `apellido`, `dni`, `email`, `email2`, `fechaEntrada`) o `null`.
+  - Cada unidad de `GET /api/sedes` trae `inquilino`: el inquilino vigente (`_id`, `nombre`, `apellido`, `dni`, `email`, `email2` o `null`, `fechaEntrada`) o `null`.
   - Desactivar una unidad ocupada responde `409` (`La unidad tiene un inquilino; liberala antes de desactivarla`), y una sede con unidades ocupadas también (`La sede tiene unidades ocupadas; liberalas antes de desactivarla`).
 - Inquilinos (requieren `Authorization: Bearer <access_token>`, body JSON). Hay un registro por estadía; el inquilino vigente es el que no tiene `fechaSalida`.
   - `POST /api/unidades/:id/inquilino` con `{ nombre, apellido, dni, email, email2?, fechaEntrada? }` → `201`. `fechaEntrada` es `YYYY-MM-DD` y, si falta, es hoy.

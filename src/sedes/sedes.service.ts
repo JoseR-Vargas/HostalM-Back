@@ -37,8 +37,8 @@ type LeanUnidad = Unidad & { _id: Types.ObjectId };
 /** Current tenant as shown with its unit in GET /api/sedes. */
 export type InquilinoDeUnidad = Pick<
   InquilinoVigente,
-  '_id' | 'nombre' | 'apellido' | 'dni' | 'email' | 'email2' | 'fechaEntrada'
->;
+  '_id' | 'nombre' | 'apellido' | 'dni' | 'email' | 'fechaEntrada'
+> & { email2: string | null };
 export type UnidadConInquilino = LeanUnidad & {
   inquilino: InquilinoDeUnidad | null;
 };
@@ -51,7 +51,16 @@ const SEDE_OCUPADA =
 
 function inquilinoDeUnidad(inquilino: InquilinoVigente): InquilinoDeUnidad {
   const { _id, nombre, apellido, dni, email, email2, fechaEntrada } = inquilino;
-  return { _id, nombre, apellido, dni, email, email2, fechaEntrada };
+  // `email2: null` when there is none, so the key is always in the JSON.
+  return {
+    _id,
+    nombre,
+    apellido,
+    dni,
+    email,
+    email2: email2 ?? null,
+    fechaEntrada,
+  };
 }
 
 const compareText = (a: string, b: string) =>

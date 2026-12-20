@@ -263,6 +263,20 @@ describe('InquilinosService', () => {
       );
     });
 
+    it('answers 400 when the new first email equals the current second one', async () => {
+      const inquilino = vigente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+
+      await expect(
+        service.actualizar('id', { email: 'X@x.com', email2: 'x@x.com' }),
+      ).rejects.toThrow(
+        new BadRequestException(
+          'El segundo correo debe ser distinto del primero',
+        ),
+      );
+      expect(inquilino.save).not.toHaveBeenCalled();
+    });
+
     it('answers 409 when the new DNI belongs to another current tenant', async () => {
       const inquilino = vigente();
       inquilino.save.mockRejectedValue(duplicateKeyOn('dniNormalizado'));
