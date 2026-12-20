@@ -20,14 +20,14 @@ The approved spec `specs/02-sedes-y-unidades.md` is the source of truth. Read it
 
 | ID  | Specs    | Route             | Status  | Evidence |
 | --- | -------- | ----------------- | ------- | -------- |
-| T1  | S1,S2    | inline            | pending | schemas, module, sede service |
-| T2  | S1,S2    | inline            | pending | unidad service |
-| T3  | S4       | inline            | pending | seed |
-| T4  | S2,S3    | inline            | pending | DTOs + controllers |
-| T5  | S5       | inline            | pending | README |
-| T6  | S6       | inline (frontend) | pending | lib |
-| T7  | S7       | inline (frontend) | pending | page |
-| T8  | S8       | inline (frontend) | pending | route + nav |
+| T1  | S1,S2    | inline            | done    | RED `Cannot find module './sedes.service'` → GREEN; backend a444703 |
+| T2  | S1,S2    | inline            | done    | same suite (unidad cases) → GREEN; backend a444703 |
+| T3  | S4       | inline            | done    | seed tests + `app.module.spec.ts`; backend a444703 |
+| T4  | S2,S3    | inline            | done    | RED `Cannot find module './sedes.controller'` → GREEN 50/50; backend a444703 |
+| T5  | S5       | inline            | done    | README endpoints + env; backend a444703 |
+| T6  | S6       | inline (frontend) | done    | RED `Failed to resolve import "./sedes"` → GREEN 18/18; frontend ba2108a |
+| T7  | S7       | inline (frontend) | done    | RED `Failed to resolve import "./Sedes"` → GREEN 11/11; frontend ba2108a |
+| T8  | S8       | inline (frontend) | done    | RED routes 2 failed → GREEN; nav assertions updated; frontend ba2108a |
 
 Route evidence: writes run inline and sequentially; the frontend consumes the backend contract, and no unit has a Writer-trigger reason. Risk: item 2 (new endpoints rely on the JWT guard) → one independent verifier at feature end.
 
@@ -37,3 +37,8 @@ Route evidence: writes run inline and sequentially; the frontend consumes the ba
 - L2 (2026-12-19, user, verbatim): "1) Sí me sirve esta división. 2 El inquilino no inicia sesión. 3 a) Una lista plana 4. a) Se marca como inactivo y se conserva el historial. también permitiendo liberar y dejar disponible la unidad para que se pueda alquilar nuevamente 5. Por ahora da la opción de colocar habitación 3, apartamento 2A o apartamento 2B. Permite esas opciones. Y el número de medidor no lo cargues en esta parte, que el inquilino solamente carga el número de medición, pero actualmente no están identificados los números de medidores."
 - L3 (2026-12-19, user, verbatim): "Sí, dale. Me parece perfecto todo y cuando esté el PR listo para mergearlo, lo hago. Si puedes crear una rama aparte e ir trabajando, perfecto y dale para adelante."
 - L4: User set the spec to «Aprobado». Backend baseline `npx jest`: 5 suites / 32 tests green.
+- L5: Backend checks: `npx jest` 9 suites / 84 tests green; `tsc --noEmit` clean; eslint clean on touched files; `nest build` ok. Real-Mongo smoke (disposable Docker `mongo:7`, never the `.env` DB): seed with `Dirección pendiente`, 401 without token, 409 duplicate sede (case-insensitive), 409 `Ya existe Apartamento 2A en esta sede` on create and on edit, same unit in another sede 201, 409 `La sede está inactiva`, 404, 400 bad id, and no second principal sede after restart.
+- L6: Gotcha: `@nestjs/mongoose` cannot infer a type for a union-typed `@Prop` (`TipoUnidad`); it needs `type: String` explicitly.
+- L7: Frontend checks: `npx vitest run` 44 files / 494 tests green; `vite build` ok; Playwright full suite 192/192 (new `e2e/sedes.spec.js`, `/sedes` added to `ADMIN_PAGES` guard checks, menu assertion includes «Sedes»). Visual check of `/sedes` and its modal at 1280px. Frontend has no prettier/eslint config, so no formatter was run there.
+- L8: RDD on (global). Assessment of `origin/master..HEAD` with `--escalate-item 2`: risk high, `review_due: true`. Independent verifier launched before review.
+- L9: Verifier FAIL with one blocker: `@IsOptional()` let JSON `null` through PATCH DTOs (500 on nombre/direccion/tipo/identificador, `activa: null` persisted). Fix: `ValidateIf(v !== undefined)`; RED 6 probes → GREEN, jest 90/90. Non-blocking notes kept: 409 label upper-cases the identifier (matches spec example); seed find-then-create can race with two instances starting at once.

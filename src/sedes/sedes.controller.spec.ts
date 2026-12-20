@@ -218,6 +218,26 @@ describe('SedesController and UnidadesController', () => {
     });
   });
 
+  describe('PATCH with null fields', () => {
+    it.each([
+      [`/sedes/${ID}`, { nombre: null }],
+      [`/sedes/${ID}`, { direccion: null }],
+      [`/sedes/${ID}`, { activa: null }],
+      [`/unidades/${ID}`, { identificador: null }],
+      [`/unidades/${ID}`, { tipo: null }],
+      [`/unidades/${ID}`, { activa: null }],
+    ])('PATCH %s with %j answers 400', async (url, payload) => {
+      const res = await request(app.getHttpServer())
+        .patch(url)
+        .set(auth())
+        .send(payload);
+
+      expect(res.status).toBe(400);
+      expect(service.actualizarSede).not.toHaveBeenCalled();
+      expect(service.actualizarUnidad).not.toHaveBeenCalled();
+    });
+  });
+
   describe('POST /sedes/:id/unidades', () => {
     it('creates the unit and answers 201', async () => {
       service.crearUnidad.mockResolvedValue({ _id: 'u1', tipo: 'habitacion' });

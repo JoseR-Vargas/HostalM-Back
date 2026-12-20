@@ -3,9 +3,9 @@ import {
   IsBoolean,
   IsIn,
   IsNotEmpty,
-  IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { TIPOS_UNIDAD, type TipoUnidad } from '../schemas/unidad.schema';
 
@@ -17,6 +17,13 @@ const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 const TIPO_MESSAGE = 'Tipo debe ser "habitacion" o "apartamento"';
+
+/**
+ * PATCH fields may be omitted, but an explicit `null` is validated (and rejected) like any other value.
+ * `@IsOptional()` would skip `null` too and let it reach the service.
+ */
+const IfPresent = () =>
+  ValidateIf((_object: object, value: unknown) => value !== undefined);
 
 export class CreateSedeDto {
   @Transform(trim)
@@ -33,21 +40,21 @@ export class CreateSedeDto {
 }
 
 export class UpdateSedeDto {
-  @IsOptional()
+  @IfPresent()
   @Transform(trim)
   @IsString()
   @IsNotEmpty({ message: 'El nombre es obligatorio' })
   @MaxLength(MAX_NOMBRE)
   nombre?: string;
 
-  @IsOptional()
+  @IfPresent()
   @Transform(trim)
   @IsString()
   @IsNotEmpty({ message: 'La dirección es obligatoria' })
   @MaxLength(MAX_DIRECCION)
   direccion?: string;
 
-  @IsOptional()
+  @IfPresent()
   @IsBoolean()
   activa?: boolean;
 }
@@ -64,18 +71,18 @@ export class CreateUnidadDto {
 }
 
 export class UpdateUnidadDto {
-  @IsOptional()
+  @IfPresent()
   @IsIn(TIPOS_UNIDAD, { message: TIPO_MESSAGE })
   tipo?: TipoUnidad;
 
-  @IsOptional()
+  @IfPresent()
   @Transform(trim)
   @IsString()
   @IsNotEmpty({ message: 'El identificador es obligatorio' })
   @MaxLength(MAX_IDENTIFICADOR)
   identificador?: string;
 
-  @IsOptional()
+  @IfPresent()
   @IsBoolean()
   activa?: boolean;
 }
