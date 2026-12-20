@@ -23,7 +23,7 @@ El endpoint nuevo se protege con ese mismo guard JWT. Un endpoint público que e
 - Endpoint `POST /api/comprobantes/enviar` en un módulo nuevo `src/comprobantes/`.
 - Envío por SMTP de Gmail (nodemailer, `smtp.gmail.com:587`, contraseña de aplicación) con el PDF adjunto.
 - Protección del endpoint con el `JwtAuthGuard` existente (`src/auth/guards/jwt-auth.guard.ts`).
-- Variables de entorno nuevas: `GMAIL_USER`, `GMAIL_APP_PASSWORD` y `MAIL_FROM` (opcional).
+- Variables de entorno nuevas: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_FROM` (opcional) y `MAIL_REPLY_TO` (opcional).
 - Asunto y cuerpo fijos según el tipo de comprobante (`pago` | `servicios`).
 - En los dos formularios del frontend: inputs fijos «Correo destinatario» y «Correo destinatario 2 (opcional)», ambos opcionales.
 - Al hacer clic en el botón de generar: el PDF se descarga siempre y, si hay al menos un correo, se envía.
@@ -84,11 +84,13 @@ Respuestas:
 ### Contenido del correo
 
 - **From:** valor de `MAIL_FROM`; si no está, `"Hostal Mayelewoo" <GMAIL_USER>`. Gmail envía siempre desde la cuenta autenticada.
+- **Reply-To:** valor de `MAIL_REPLY_TO`; si no está, `GMAIL_USER`.
 - **To:** `destinatarios`.
 - **Asunto:**
-  - `pago` → `Comprobante de pago – {cliente} – {periodo}`
-  - `servicios` → `Comprobante de servicios – {cliente} – {periodo}`
-- **Cuerpo (texto plano, español):** saludo, «Adjuntamos su comprobante de {pago|servicios} correspondiente al período {periodo}.» y la firma «Hostal Mayelewoo».
+  - `pago` → `Hostal Mayelewoo – Comprobante de pago {periodo} – {cliente}`
+  - `servicios` → `Hostal Mayelewoo – Comprobante de servicios {periodo} – {cliente}`
+- **Cuerpo (español), en texto plano y en HTML con el mismo contenido:** saludo con el cliente, «Adjuntamos su comprobante de {pago|servicios} correspondiente al período {periodo}.», aviso de que puede responder el correo y la firma «Hostal Mayelewoo». En el HTML, `cliente` y `periodo` se escapan.
+- La versión HTML, el `Reply-To` y el nombre del hostal en el asunto reducen la probabilidad de que Gmail lo clasifique como spam; no la eliminan.
 - **Adjunto:** el `file` recibido, con su nombre original (el mismo nombre de la descarga).
 
 ### Variables de entorno nuevas
@@ -98,6 +100,7 @@ GMAIL_USER=hostal@gmail.com
 GMAIL_APP_PASSWORD="abcd efgh ijkl mnop"
 # Opcional
 MAIL_FROM="Hostal Mayelewoo <hostal@gmail.com>"
+MAIL_REPLY_TO=hostal@gmail.com
 ```
 
 ### Frontend: estado del formulario
@@ -144,7 +147,7 @@ Reglas de validación (en `src/lib/receipts.js`):
 - [ ] Con un archivo de más de 5 MB responde 400.
 - [ ] Sin `GMAIL_USER` o sin `GMAIL_APP_PASSWORD` responde 503 con `Envío de correo no configurado`.
 - [ ] Si Gmail falla, responde 502 con `No se pudo enviar el correo`.
-- [ ] El asunto es `Comprobante de pago – {cliente} – {periodo}` para `pago` y `Comprobante de servicios – {cliente} – {periodo}` para `servicios`.
+- [ ] El asunto es `Hostal Mayelewoo – Comprobante de pago {periodo} – {cliente}` para `pago` y `Hostal Mayelewoo – Comprobante de servicios {periodo} – {cliente}` para `servicios`.
 - [ ] Los endpoints existentes (`vouchers`, `contadores`, `calculos-medidor`, `auth`) mantienen su autenticación actual, sin cambios.
 - [ ] En `/comprobante-pago` y `/comprobante-servicios` aparecen los inputs «Correo destinatario» y «Correo destinatario 2 (opcional)».
 - [ ] Si los dos correos están vacíos, el clic descarga el PDF y no hace ninguna petición a `/api/comprobantes/enviar`.

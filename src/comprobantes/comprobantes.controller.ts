@@ -65,11 +65,12 @@ export class ComprobantesController {
       throw new BadRequestException('El archivo debe ser un PDF');
     }
 
-    const { subject, text } = buildReceiptEmail(dto);
+    const { subject, text, html } = buildReceiptEmail(dto);
     const { id } = await this.mailService.sendReceipt({
       to: dto.destinatarios,
       subject,
       text,
+      html,
       attachment: { filename: file.originalname, content: file.buffer },
     });
 

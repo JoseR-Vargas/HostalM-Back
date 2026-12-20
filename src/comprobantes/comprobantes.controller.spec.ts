@@ -154,7 +154,11 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     expect(mailService.sendReceipt).toHaveBeenCalledTimes(1);
     const sent = sentMail();
     expect(sent.to).toEqual(['ana@example.com']);
-    expect(sent.subject).toBe('Comprobante de pago – Ana – Marzo 2026');
+    expect(sent.subject).toBe(
+      'Hostal Mayelewoo – Comprobante de pago Marzo 2026 – Ana',
+    );
+    expect(sent.text).toContain('período Marzo 2026');
+    expect(sent.html).toContain('<strong>Marzo 2026</strong>');
     expect(sent.attachment.filename).toBe(FILENAME);
     expect(Buffer.compare(sent.attachment.content, PDF)).toBe(0);
   });
@@ -171,7 +175,9 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
 
     const sent = sentMail();
     expect(sent.to).toEqual(['a@example.com', 'b@example.com']);
-    expect(sent.subject).toBe('Comprobante de servicios – Luis – Abril 2026');
+    expect(sent.subject).toBe(
+      'Hostal Mayelewoo – Comprobante de servicios Abril 2026 – Luis',
+    );
   });
 
   it('discards duplicated recipients', async () => {
