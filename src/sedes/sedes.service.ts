@@ -167,14 +167,20 @@ export class SedesService {
       this.config.get<string>('SEDE_PRINCIPAL_DIRECCION')?.trim() ||
       DIRECCION_PENDIENTE;
 
-    await this.sedeModel.create({
-      nombre: SEDE_PRINCIPAL_NOMBRE,
-      nombreNormalizado: normalizarNombreSede(SEDE_PRINCIPAL_NOMBRE),
-      direccion,
-      principal: true,
-      activa: true,
-    });
-    this.logger.log(`Sede principal creada: ${SEDE_PRINCIPAL_NOMBRE}`);
+    try {
+      await this.sedeModel.create({
+        nombre: SEDE_PRINCIPAL_NOMBRE,
+        nombreNormalizado: normalizarNombreSede(SEDE_PRINCIPAL_NOMBRE),
+        direccion,
+        principal: true,
+        activa: true,
+      });
+      this.logger.log(`Sede principal creada: ${SEDE_PRINCIPAL_NOMBRE}`);
+    } catch (error) {
+      // Another instance booting at the same time created it first: nothing to do.
+      if (isDuplicateKey(error)) return;
+      throw error;
+    }
   }
 
   private unidadDuplicada(tipo: TipoUnidad, identificador: string) {

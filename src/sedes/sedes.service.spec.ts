@@ -336,6 +336,20 @@ describe('SedesService', () => {
       },
     );
 
+    it('does not fail the boot when another instance created the principal sede first', async () => {
+      sedeModel.findOne.mockResolvedValue(null);
+      sedeModel.create.mockRejectedValue(duplicateKeyError());
+
+      await expect(service.asegurarSedePrincipal()).resolves.toBeUndefined();
+    });
+
+    it('still fails on errors other than a duplicate key', async () => {
+      sedeModel.findOne.mockResolvedValue(null);
+      sedeModel.create.mockRejectedValue(new Error('db down'));
+
+      await expect(service.asegurarSedePrincipal()).rejects.toThrow('db down');
+    });
+
     it('does not create another one when a principal sede exists, even if renamed', async () => {
       sedeModel.findOne.mockResolvedValue({
         nombre: 'Mayelewoo Centro',

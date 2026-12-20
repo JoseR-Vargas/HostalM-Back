@@ -194,6 +194,20 @@ describe('SedesController and UnidadesController', () => {
       expect(service.actualizarSede).not.toHaveBeenCalled();
     });
 
+    it('relays the 409 when the new name is taken', async () => {
+      service.actualizarSede.mockRejectedValue(
+        new ConflictException('Ya existe una sede con ese nombre'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .patch(`/sedes/${ID}`)
+        .set(auth())
+        .send({ nombre: 'Hostal Mayelewoo' });
+
+      expect(res.status).toBe(409);
+      expect(body(res).message).toBe('Ya existe una sede con ese nombre');
+    });
+
     it('answers 400 for a non-boolean activa', async () => {
       const res = await request(app.getHttpServer())
         .patch(`/sedes/${ID}`)
@@ -307,6 +321,28 @@ describe('SedesController and UnidadesController', () => {
         success: true,
         message: 'Unidad actualizada',
       });
+    });
+
+    it('answers 400 for an unknown tipo', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/unidades/${ID}`)
+        .set(auth())
+        .send({ tipo: 'suite' });
+
+      expect(res.status).toBe(400);
+      expect(service.actualizarUnidad).not.toHaveBeenCalled();
+    });
+
+    it('accepts an empty body and changes nothing', async () => {
+      service.actualizarUnidad.mockResolvedValue({ _id: ID });
+
+      const res = await request(app.getHttpServer())
+        .patch(`/unidades/${ID}`)
+        .set(auth())
+        .send({});
+
+      expect(res.status).toBe(200);
+      expect(service.actualizarUnidad).toHaveBeenCalledWith(ID, {});
     });
 
     it('answers 400 for an invalid id', async () => {
