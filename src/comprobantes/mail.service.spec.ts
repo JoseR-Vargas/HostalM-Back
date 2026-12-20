@@ -51,7 +51,7 @@ describe('MailService', () => {
         host: 'smtp.gmail.com',
         port: 587,
         secure: false,
-        auth: { user: 'hostal@gmail.com', pass: 'abcd efgh ijkl mnop' },
+        auth: { user: 'hostal@gmail.com', pass: 'abcdefghijklmnop' },
       }),
     );
     expect(sendMail).toHaveBeenCalledWith({
@@ -67,6 +67,21 @@ describe('MailService', () => {
         },
       ],
     });
+  });
+
+  it('removes the spaces Google shows in the app password (and stray whitespace)', async () => {
+    sendMail.mockResolvedValue({ messageId: 'id' });
+
+    await serviceWith({
+      GMAIL_USER: ' hostal@gmail.com ',
+      GMAIL_APP_PASSWORD: ' abcd efgh ijkl mnop\n',
+    }).sendReceipt(RECEIPT);
+
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        auth: { user: 'hostal@gmail.com', pass: 'abcdefghijklmnop' },
+      }),
+    );
   });
 
   it('uses MAIL_FROM as the sender when it is set', async () => {

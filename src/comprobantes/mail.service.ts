@@ -35,8 +35,11 @@ export class MailService {
     text,
     attachment,
   }: ReceiptMail): Promise<{ id: string }> {
-    const user = this.configService.get<string>('GMAIL_USER');
-    const pass = this.configService.get<string>('GMAIL_APP_PASSWORD');
+    const user = this.configService.get<string>('GMAIL_USER')?.trim();
+    // Google shows app passwords as "abcd efgh ijkl mnop"; the spaces are not part of it.
+    const pass = this.configService
+      .get<string>('GMAIL_APP_PASSWORD')
+      ?.replace(/\s+/g, '');
 
     if (!user || !pass) {
       this.logger.error(
