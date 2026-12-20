@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type InquilinoDocument = HydratedDocument<Inquilino>;
 
@@ -27,7 +27,8 @@ export class Inquilino {
   email2?: string;
 
   // No plain `index: true`: it would take the name `unidad_1` and block the partial unique index below.
-  @Prop({ type: Types.ObjectId, ref: 'Unidad', required: true })
+  // `Schema.Types.ObjectId`: `Types.ObjectId` would make the path Mixed and store whatever arrives.
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', required: true })
   unidad: Types.ObjectId;
 
   @Prop({ type: Date, required: true })

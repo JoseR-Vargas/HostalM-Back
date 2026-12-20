@@ -44,6 +44,10 @@ describe('InquilinosModule', () => {
 });
 
 describe('Inquilino schema', () => {
+  it('stores the unit of a stay as a real ObjectId (not Mixed)', () => {
+    expect(InquilinoSchema.path('unidad').instance).toBe('ObjectId');
+  });
+
   it('allows one current tenant per unit and one current stay per DNI', () => {
     const current = { partialFilterExpression: { fechaSalida: null } };
     expect(InquilinoSchema.indexes()).toEqual(
