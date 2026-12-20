@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { Sede } from './schemas/sede.schema';
 import { Unidad } from './schemas/unidad.schema';
+import { InquilinosService } from '../inquilinos/inquilinos.service';
 import { SedesService } from './sedes.service';
 
 const duplicateKeyError = () =>
@@ -32,6 +33,11 @@ describe('SedesService', () => {
     collection: { updateMany: jest.fn() },
   };
   const config = { get: jest.fn() };
+  const inquilinos = {
+    vigentes: jest.fn(),
+    unidadOcupada: jest.fn(),
+    sedeOcupada: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -41,12 +47,68 @@ describe('SedesService', () => {
         { provide: getModelToken(Sede.name), useValue: sedeModel },
         { provide: getModelToken(Unidad.name), useValue: unidadModel },
         { provide: ConfigService, useValue: config },
+        { provide: InquilinosService, useValue: inquilinos },
       ],
     }).compile();
     service = moduleRef.get(SedesService);
+    inquilinos.vigentes.mockResolvedValue([]);
+    inquilinos.unidadOcupada.mockResolvedValue(false);
+    inquilinos.sedeOcupada.mockResolvedValue(false);
   });
 
   describe('listar', () => {
+    it('adds the current tenant to each unit, or null when it is free', async () => {
+      const sedeId = new Types.ObjectId();
+      const ocupada = new Types.ObjectId();
+      const libre = new Types.ObjectId();
+      sedeModel.find.mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: sedeId, nombre: 'Hostal Mayelewoo', principal: true },
+          ]),
+      });
+      unidadModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: ocupada,
+            sede: sedeId,
+            tipo: 'habitacion',
+            identificador: '3',
+          },
+          { _id: libre, sede: sedeId, tipo: 'habitacion', identificador: '4' },
+        ]),
+      });
+      const fechaEntrada = new Date('2025-03-01T00:00:00.000Z');
+      inquilinos.vigentes.mockResolvedValue([
+        {
+          _id: 'i1',
+          unidad: ocupada,
+          nombre: 'Jennifer',
+          apellido: 'Martínez',
+          dni: '12.345.678',
+          dniNormalizado: '12345678',
+          email: 'jennifer@example.com',
+          email2: undefined,
+          fechaEntrada,
+          fechaSalida: null,
+        },
+      ]);
+
+      const [sede] = await service.listar();
+
+      expect(sede.unidades[0].inquilino).toEqual({
+        _id: 'i1',
+        nombre: 'Jennifer',
+        apellido: 'Martínez',
+        dni: '12.345.678',
+        email: 'jennifer@example.com',
+        email2: undefined,
+        fechaEntrada,
+      });
+      expect(sede.unidades[1].inquilino).toBeNull();
+    });
+
     it('puts the principal sede first, the rest by name, each with its sorted units', async () => {
       const principal = new Types.ObjectId();
       const otra = new Types.ObjectId();
@@ -132,6 +194,33 @@ describe('SedesService', () => {
   });
 
   describe('actualizarSede', () => {
+    it('answers 409 when deactivating a sede with occupied units', async () => {
+      const sede = doc({ _id: 's1', nombre: 'A', activa: true });
+      sedeModel.findById.mockResolvedValue(sede);
+      inquilinos.sedeOcupada.mockResolvedValue(true);
+
+      await expect(
+        service.actualizarSede('s1', { activa: false }),
+      ).rejects.toThrow(
+        new ConflictException(
+          'La sede tiene unidades ocupadas; liberalas antes de desactivarla',
+        ),
+      );
+      expect(inquilinos.sedeOcupada).toHaveBeenCalledWith('s1');
+      expect(sede.save).not.toHaveBeenCalled();
+    });
+
+    it('does not check occupancy for other edits', async () => {
+      const sede = doc({ nombre: 'A', activa: true });
+      sedeModel.findById.mockResolvedValue(sede);
+      inquilinos.sedeOcupada.mockResolvedValue(true);
+
+      await service.actualizarSede('s1', { nombre: 'B', activa: true });
+
+      expect(inquilinos.sedeOcupada).not.toHaveBeenCalled();
+      expect(sede.save).toHaveBeenCalled();
+    });
+
     it('answers 404 when the sede does not exist', async () => {
       sedeModel.findById.mockResolvedValue(null);
 
@@ -247,6 +336,44 @@ describe('SedesService', () => {
   });
 
   describe('actualizarUnidad', () => {
+    it('answers 409 when deactivating an occupied unit', async () => {
+      const unidad = doc({
+        tipo: 'habitacion',
+        identificador: '3',
+        activa: true,
+      });
+      unidadModel.findById.mockResolvedValue(unidad);
+      inquilinos.unidadOcupada.mockResolvedValue(true);
+
+      await expect(
+        service.actualizarUnidad('u1', { activa: false }),
+      ).rejects.toThrow(
+        new ConflictException(
+          'La unidad tiene un inquilino; liberala antes de desactivarla',
+        ),
+      );
+      expect(inquilinos.unidadOcupada).toHaveBeenCalledWith('u1');
+      expect(unidad.save).not.toHaveBeenCalled();
+    });
+
+    it('does not check occupancy when renaming or reactivating', async () => {
+      const unidad = doc({
+        tipo: 'habitacion',
+        identificador: '3',
+        activa: false,
+      });
+      unidadModel.findById.mockResolvedValue(unidad);
+      inquilinos.unidadOcupada.mockResolvedValue(true);
+
+      await service.actualizarUnidad('u1', {
+        identificador: '4',
+        activa: true,
+      });
+
+      expect(inquilinos.unidadOcupada).not.toHaveBeenCalled();
+      expect(unidad.save).toHaveBeenCalled();
+    });
+
     it('answers 404 when the unit does not exist', async () => {
       unidadModel.findById.mockResolvedValue(null);
 

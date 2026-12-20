@@ -1,0 +1,54 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument, Types } from 'mongoose';
+
+export type InquilinoDocument = HydratedDocument<Inquilino>;
+
+/** One record per stay: a tenant is current while `fechaSalida` is null. */
+@Schema({ timestamps: true, collection: 'inquilinos' })
+export class Inquilino {
+  @Prop({ required: true, trim: true })
+  nombre: string;
+
+  @Prop({ required: true, trim: true })
+  apellido: string;
+
+  /** As typed: "12.345.678". */
+  @Prop({ required: true, trim: true })
+  dni: string;
+
+  /** `dni` without dots, spaces or dashes, upper-cased: "12345678". */
+  @Prop({ required: true })
+  dniNormalizado: string;
+
+  @Prop({ required: true, trim: true, lowercase: true })
+  email: string;
+
+  @Prop({ type: String, trim: true, lowercase: true })
+  email2?: string;
+
+  // No plain `index: true`: it would take the name `unidad_1` and block the partial unique index below.
+  @Prop({ type: Types.ObjectId, ref: 'Unidad', required: true })
+  unidad: Types.ObjectId;
+
+  @Prop({ type: Date, required: true })
+  fechaEntrada: Date;
+
+  @Prop({ type: Date, default: null })
+  fechaSalida: Date | null;
+}
+
+export const InquilinoSchema = SchemaFactory.createForClass(Inquilino);
+
+// One current tenant per unit, and one current stay per DNI.
+InquilinoSchema.index(
+  { unidad: 1 },
+  { unique: true, partialFilterExpression: { fechaSalida: null } },
+);
+InquilinoSchema.index(
+  { dniNormalizado: 1 },
+  { unique: true, partialFilterExpression: { fechaSalida: null } },
+);
+
+export function normalizarDni(dni: string): string {
+  return dni.replace(/[\s.-]/g, '').toUpperCase();
+}
