@@ -5,8 +5,8 @@ import {
   IsNotEmpty,
   IsString,
   MaxLength,
-  ValidateIf,
 } from 'class-validator';
+import { IfPresent } from '../../common/validation/if-present';
 import { TIPOS_UNIDAD, type TipoUnidad } from '../schemas/unidad.schema';
 
 export const MAX_NOMBRE = 100;
@@ -17,13 +17,6 @@ const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 const TIPO_MESSAGE = 'Tipo debe ser "habitacion" o "apartamento"';
-
-/**
- * PATCH fields may be omitted, but an explicit `null` is validated (and rejected) like any other value.
- * `@IsOptional()` would skip `null` too and let it reach the service.
- */
-const IfPresent = () =>
-  ValidateIf((_object: object, value: unknown) => value !== undefined);
 
 export class CreateSedeDto {
   @Transform(trim)

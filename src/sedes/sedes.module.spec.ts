@@ -2,6 +2,7 @@ import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { User } from '../auth/schemas/user.schema';
+import { Inquilino } from '../inquilinos/schemas/inquilino.schema';
 import { Sede } from './schemas/sede.schema';
 import { Unidad } from './schemas/unidad.schema';
 import { SedesController } from './sedes.controller';
@@ -26,6 +27,8 @@ describe('SedesModule', () => {
       .overrideProvider(getModelToken(Sede.name))
       .useValue({})
       .overrideProvider(getModelToken(Unidad.name))
+      .useValue({})
+      .overrideProvider(getModelToken(Inquilino.name))
       .useValue({})
       .compile();
 

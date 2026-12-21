@@ -7,6 +7,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { isDuplicateKey } from '../common/mongo-errors';
+import {
+  InquilinosService,
+  InquilinoVigente,
+} from '../inquilinos/inquilinos.service';
 import {
   CreateSedeDto,
   CreateUnidadDto,
@@ -28,14 +33,34 @@ const SEDE_DUPLICADA = 'Ya existe una sede con ese nombre';
 
 type LeanSede = Sede & { _id: Types.ObjectId };
 type LeanUnidad = Unidad & { _id: Types.ObjectId };
-export type SedeConUnidades = LeanSede & { unidades: LeanUnidad[] };
 
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
+/** Current tenant as shown with its unit in GET /api/sedes. */
+export type InquilinoDeUnidad = Pick<
+  InquilinoVigente,
+  '_id' | 'nombre' | 'apellido' | 'dni' | 'email' | 'fechaEntrada'
+> & { email2: string | null };
+export type UnidadConInquilino = LeanUnidad & {
+  inquilino: InquilinoDeUnidad | null;
+};
+export type SedeConUnidades = LeanSede & { unidades: UnidadConInquilino[] };
+
+const UNIDAD_OCUPADA =
+  'La unidad tiene un inquilino; liberala antes de desactivarla';
+const SEDE_OCUPADA =
+  'La sede tiene unidades ocupadas; liberalas antes de desactivarla';
+
+function inquilinoDeUnidad(inquilino: InquilinoVigente): InquilinoDeUnidad {
+  const { _id, nombre, apellido, dni, email, email2, fechaEntrada } = inquilino;
+  // `email2: null` when there is none, so the key is always in the JSON.
+  return {
+    _id,
+    nombre,
+    apellido,
+    dni,
+    email,
+    email2: email2 ?? null,
+    fechaEntrada,
+  };
 }
 
 const compareText = (a: string, b: string) =>
@@ -61,18 +86,28 @@ export class SedesService {
     @InjectModel(Sede.name) private readonly sedeModel: Model<Sede>,
     @InjectModel(Unidad.name) private readonly unidadModel: Model<Unidad>,
     private readonly config: ConfigService,
+    private readonly inquilinos: InquilinosService,
   ) {}
 
   async listar(): Promise<SedeConUnidades[]> {
-    const [sedes, unidades] = await Promise.all([
+    const [sedes, unidades, vigentes] = await Promise.all([
       this.sedeModel.find().lean<LeanSede[]>(),
       this.unidadModel.find().lean<LeanUnidad[]>(),
+      this.inquilinos.vigentes(),
     ]);
 
-    const porSede = new Map<string, LeanUnidad[]>();
+    const porUnidad = new Map(
+      vigentes.map((inquilino) => [String(inquilino.unidad), inquilino]),
+    );
+    const porSede = new Map<string, UnidadConInquilino[]>();
     for (const unidad of unidades) {
       const key = String(unidad.sede);
-      porSede.set(key, [...(porSede.get(key) ?? []), unidad]);
+      const inquilino = porUnidad.get(String(unidad._id));
+      const conInquilino = {
+        ...unidad,
+        inquilino: inquilino ? inquilinoDeUnidad(inquilino) : null,
+      };
+      porSede.set(key, [...(porSede.get(key) ?? []), conInquilino]);
     }
 
     return [...sedes].sort(compareSedes).map((sede) => ({
@@ -98,6 +133,9 @@ export class SedesService {
   async actualizarSede(id: string, dto: UpdateSedeDto) {
     const sede = await this.sedeModel.findById(id);
     if (!sede) throw new NotFoundException('Sede no encontrada');
+    if (dto.activa === false && (await this.inquilinos.sedeOcupada(id))) {
+      throw new ConflictException(SEDE_OCUPADA);
+    }
 
     if (dto.nombre !== undefined) {
       sede.nombre = dto.nombre.trim();
@@ -138,6 +176,9 @@ export class SedesService {
   async actualizarUnidad(id: string, dto: UpdateUnidadDto) {
     const unidad = await this.unidadModel.findById(id);
     if (!unidad) throw new NotFoundException('Unidad no encontrada');
+    if (dto.activa === false && (await this.inquilinos.unidadOcupada(id))) {
+      throw new ConflictException(UNIDAD_OCUPADA);
+    }
 
     if (dto.tipo !== undefined) unidad.tipo = dto.tipo;
     if (dto.identificador !== undefined) {
