@@ -29,12 +29,15 @@ FRONTEND_URL=http://localhost:5500
 GMAIL_USER=hostal@gmail.com
 GMAIL_APP_PASSWORD="abcd efgh ijkl mnop"
 MAIL_FROM="Hostal Mayelewoo <hostal@gmail.com>"
+SEDE_PRINCIPAL_DIRECCION="Calle Ejemplo 123, Ciudad"
 ```
 
 Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
+- `SEDE_PRINCIPAL_DIRECCION` es opcional. Al iniciar, si no existe la sede principal, se crea «Hostal Mayelewoo» con esa dirección (o `Dirección pendiente` si la variable no está). No se vuelve a crear aunque el admin la renombre.
+- Al iniciar, las unidades guardadas con la sede como texto (creadas antes de la corrección del tipo) se convierten una sola vez a ObjectId. Si no hay ninguna, no se modifica nada.
 - `JWT_SECRET` firma el token del login y lo valida `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) en los endpoints protegidos.
 - `GMAIL_USER` y `GMAIL_APP_PASSWORD` habilitan el envío de comprobantes por email desde una cuenta de Gmail (SMTP `smtp.gmail.com:587`, no hace falta dominio propio). La contraseña es una [contraseña de aplicación](https://myaccount.google.com/apppasswords), que requiere la verificación en 2 pasos activada; no es la contraseña normal de la cuenta. `MAIL_FROM` es opcional (por defecto `"Hostal Mayelewoo" <GMAIL_USER>`). `MAIL_REPLY_TO` es opcional (por defecto `GMAIL_USER`). Los primeros correos de una cuenta nueva suelen caer en Spam: marcalos como «No es spam» y agregá el remitente a contactos. Si falta `GMAIL_USER` o `GMAIL_APP_PASSWORD`, `POST /api/comprobantes/enviar` responde 503 (`Envío de correo no configurado`) y el resto de la API sigue funcionando. Gmail limita a unos 500 envíos por día.
 
@@ -55,6 +58,21 @@ Rutas útiles:
 - Enviar comprobante por email: `POST http://localhost:3000/api/comprobantes/enviar` (requiere `Authorization: Bearer <access_token>` del login)
   - `multipart/form-data` con `file` (PDF, máximo 5 MB), `tipo` (`pago` o `servicios`), `destinatarios` (1 o 2 emails; repetir el campo para el segundo), `cliente` y `periodo`.
   - Respuestas: `201` enviado (`data.id` es el `messageId` del correo), `400` validación, `401` sin token o token inválido, `502` Gmail rechazó el envío o falló la conexión (`No se pudo enviar el correo`), `503` email no configurado.
+- Sedes y unidades (todas requieren `Authorization: Bearer <access_token>`, body JSON):
+  - `GET /api/sedes`: todas las sedes, activas e inactivas, cada una con sus `unidades`. La principal va primero.
+  - `POST /api/sedes` con `{ nombre, direccion }` → `201`.
+  - `PATCH /api/sedes/:id` con `{ nombre?, direccion?, activa? }` → `200`. `activa: false` desactiva la sede sin borrarla.
+  - `POST /api/sedes/:id/unidades` con `{ tipo, identificador }` (`tipo`: `habitacion` o `apartamento`; `identificador`: «3», «2A»…) → `201`.
+  - `PATCH /api/unidades/:id` con `{ tipo?, identificador?, activa? }` → `200`.
+  - Errores: `400` validación o id inválido, `401` sin token, `404` (`Sede no encontrada` / `Unidad no encontrada`), `409` (`Ya existe una sede con ese nombre`, `Ya existe Apartamento 2A en esta sede`, `La sede está inactiva`). Los nombres de sede y los identificadores no distinguen mayúsculas.
+  - Cada unidad de `GET /api/sedes` trae `inquilino`: el inquilino vigente (`_id`, `nombre`, `apellido`, `dni`, `email`, `email2` o `null`, `fechaEntrada`) o `null`.
+  - Desactivar una unidad ocupada responde `409` (`La unidad tiene un inquilino; liberala antes de desactivarla`), y una sede con unidades ocupadas también (`La sede tiene unidades ocupadas; liberalas antes de desactivarla`).
+- Inquilinos (requieren `Authorization: Bearer <access_token>`, body JSON). Hay un registro por estadía; el inquilino vigente es el que no tiene `fechaSalida`.
+  - `POST /api/unidades/:id/inquilino` con `{ nombre, apellido, dni, email, email2?, fechaEntrada? }` → `201`. `fechaEntrada` es `YYYY-MM-DD` y, si falta, es hoy.
+  - `PATCH /api/inquilinos/:id` con `{ nombre?, apellido?, dni?, email?, email2?, fechaEntrada? }` → `200`. `email2: ''` quita el segundo correo.
+  - `POST /api/inquilinos/:id/liberar` con `{ fechaSalida? }` (por defecto, hoy) → `200`. Cierra la estadía y la unidad queda disponible.
+  - Una unidad tiene a lo sumo un inquilino vigente, y el DNI no se repite entre inquilinos vigentes. El DNI se compara sin puntos, espacios ni guiones.
+  - Errores: `400` (validación, `null`, id inválido, `El segundo correo debe ser distinto del primero`, `La fecha de salida no puede ser anterior a la de entrada`), `401` sin token, `404` (`Unidad no encontrada` / `Inquilino no encontrado`), `409` (`La unidad ya tiene un inquilino`, `Ya hay un inquilino vigente con ese DNI`, `La unidad está inactiva`, `La sede está inactiva`, `La estadía ya terminó`).
 
 ## 5. Conectar con el frontend
 

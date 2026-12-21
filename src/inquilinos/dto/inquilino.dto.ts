@@ -1,0 +1,112 @@
+import { Transform } from 'class-transformer';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  Validate,
+  ValidateIf,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+} from 'class-validator';
+import { IfPresent } from '../../common/validation/if-present';
+import { isFechaValida } from '../fechas';
+
+export const MAX_NOMBRE = 100;
+export const MAX_DNI = 20;
+
+const trim = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
+
+@ValidatorConstraint({ name: 'fecha' })
+class FechaConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return isFechaValida(value);
+  }
+
+  defaultMessage(): string {
+    return 'La fecha debe tener el formato YYYY-MM-DD';
+  }
+}
+
+/** `email2` may be omitted or `''` (no second email); `null` and malformed values are rejected. */
+const IfEmail2Given = () =>
+  ValidateIf(
+    (_object: object, value: unknown) => value !== undefined && value !== '',
+  );
+
+export class CreateInquilinoDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El nombre es obligatorio' })
+  @MaxLength(MAX_NOMBRE)
+  nombre: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El apellido es obligatorio' })
+  @MaxLength(MAX_NOMBRE)
+  apellido: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El DNI es obligatorio' })
+  @MaxLength(MAX_DNI)
+  dni: string;
+
+  @Transform(trim)
+  @IsEmail({}, { message: 'El correo no es válido' })
+  email: string;
+
+  @IfEmail2Given()
+  @Transform(trim)
+  @IsEmail({}, { message: 'El segundo correo no es válido' })
+  email2?: string;
+
+  @IfPresent()
+  @Validate(FechaConstraint)
+  fechaEntrada?: string;
+}
+
+export class UpdateInquilinoDto {
+  @IfPresent()
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El nombre es obligatorio' })
+  @MaxLength(MAX_NOMBRE)
+  nombre?: string;
+
+  @IfPresent()
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El apellido es obligatorio' })
+  @MaxLength(MAX_NOMBRE)
+  apellido?: string;
+
+  @IfPresent()
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'El DNI es obligatorio' })
+  @MaxLength(MAX_DNI)
+  dni?: string;
+
+  @IfPresent()
+  @Transform(trim)
+  @IsEmail({}, { message: 'El correo no es válido' })
+  email?: string;
+
+  @IfEmail2Given()
+  @Transform(trim)
+  @IsEmail({}, { message: 'El segundo correo no es válido' })
+  email2?: string;
+
+  @IfPresent()
+  @Validate(FechaConstraint)
+  fechaEntrada?: string;
+}
+
+export class LiberarInquilinoDto {
+  @IfPresent()
+  @Validate(FechaConstraint)
+  fechaSalida?: string;
+}
