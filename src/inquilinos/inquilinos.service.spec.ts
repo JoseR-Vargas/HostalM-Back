@@ -45,7 +45,11 @@ describe('InquilinosService', () => {
   const unidadModel = { findById: jest.fn(), find: jest.fn() };
   const sedeModel = { findById: jest.fn() };
   // A DNI change also looks for accounts (SPEC 05); none here.
-  const userModel = { exists: jest.fn(), updateOne: jest.fn() };
+  const userModel = {
+    exists: jest.fn(),
+    findOne: jest.fn(),
+    updateOne: jest.fn(),
+  };
 
   const unidadActiva = () => {
     unidadModel.findById.mockResolvedValue({

@@ -38,6 +38,7 @@ const UNIDAD_DE_OTRA_SEDE = 'La unidad no pertenece a la sede';
 const YA_TIENE_UNIDAD = 'El inquilino ya tiene unidad';
 export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
 const SIN_CUENTA = 'El inquilino no tiene cuenta';
+const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
 
 /** Temporary passwords: no look-alike characters (0/O, 1/l/I). */
 const PASSWORD_ALFABETO =
@@ -110,6 +111,9 @@ const unidadResumen = (unidad?: LeanUnidad | null): UnidadResumen | null =>
         identificador: unidad.identificador,
       }
     : null;
+
+const cuentaKey = (dniNormalizado: string, email: string) =>
+  `${dniNormalizado}|${email}`;
 
 function generarPasswordTemporal(): string {
   let password = '';
@@ -205,7 +209,7 @@ export class InquilinosService {
       .find(filtro)
       .sort({ fechaEntrada: -1 })
       .lean<InquilinoVigente[]>();
-    const [sedes, unidades, conCuenta] = await Promise.all([
+    const [sedes, unidades, cuentas] = await Promise.all([
       this.sedeModel
         .find({ _id: { $in: estadias.map((e) => e.sede).filter(Boolean) } })
         .lean<LeanSede[]>(),
@@ -217,11 +221,14 @@ export class InquilinosService {
           role: 'inquilino',
           dniNormalizado: { $in: estadias.map((e) => e.dniNormalizado) },
         })
-        .distinct('dniNormalizado') as Promise<string[]>,
+        .lean<{ dniNormalizado: string; email: string }[]>(),
     ]);
     const sedePorId = new Map(sedes.map((sede) => [String(sede._id), sede]));
     const unidadPorId = new Map(unidades.map((u) => [String(u._id), u]));
-    const cuentas = new Set(conCuenta);
+    // An account is linked to a stay only when both the DNI and the email match.
+    const vinculadas = new Set(
+      cuentas.map((c) => cuentaKey(c.dniNormalizado, c.email)),
+    );
 
     return estadias.map((e) => ({
       _id: e._id,
@@ -236,7 +243,7 @@ export class InquilinosService {
         e.unidad ? unidadPorId.get(String(e.unidad)) : null,
       ),
       estado: e.unidad ? 'confirmado' : 'pendiente',
-      tieneCuenta: cuentas.has(e.dniNormalizado),
+      tieneCuenta: vinculadas.has(cuentaKey(e.dniNormalizado, e.email)),
     }));
   }
 
@@ -245,12 +252,13 @@ export class InquilinosService {
     dniNormalizado: string,
     email: string,
   ): Promise<PerfilInquilino> {
+    // Both the DNI and the email: knowing someone's DNI never shows their stay.
     const vigente = await this.inquilinoModel
-      .findOne({ dniNormalizado, fechaSalida: null })
+      .findOne({ dniNormalizado, email, fechaSalida: null })
       .lean<InquilinoVigente | null>();
     if (!vigente) {
       const ultima = await this.inquilinoModel
-        .findOne({ dniNormalizado })
+        .findOne({ dniNormalizado, email })
         .sort({ fechaEntrada: -1, createdAt: -1 })
         .lean<InquilinoVigente | null>();
       return {
@@ -290,6 +298,7 @@ export class InquilinosService {
     if (!inquilino) throw new NotFoundException('Inquilino no encontrado');
     const user = await this.userModel.findOne({
       dniNormalizado: inquilino.dniNormalizado,
+      email: inquilino.email,
       role: 'inquilino',
     });
     if (!user) throw new NotFoundException(SIN_CUENTA);
@@ -332,6 +341,7 @@ export class InquilinosService {
   async actualizar(id: string, dto: UpdateInquilinoDto) {
     const inquilino = await this.vigente(id);
     const dniAnterior = inquilino.dniNormalizado;
+    const emailAnterior = inquilino.email;
 
     if (dto.sedeId !== undefined || dto.unidadId !== undefined) {
       if (inquilino.unidad) throw new ConflictException(YA_TIENE_UNIDAD);
@@ -353,15 +363,6 @@ export class InquilinosService {
       inquilino.dniNormalizado = checkDni(dto.dni);
       inquilino.dni = dto.dni.trim();
     }
-    const dniCambiado = inquilino.dniNormalizado !== dniAnterior;
-    if (
-      dniCambiado &&
-      (await this.userModel.exists({
-        dniNormalizado: inquilino.dniNormalizado,
-      }))
-    ) {
-      throw new ConflictException(CUENTA_CON_ESE_DNI);
-    }
     if (dto.email !== undefined) inquilino.email = normalizarEmail(dto.email);
     if (dto.email2 !== undefined) {
       inquilino.email2 = normalizarEmail2(dto.email2);
@@ -370,6 +371,12 @@ export class InquilinosService {
       inquilino.fechaEntrada = fechaToDate(dto.fechaEntrada);
     }
     checkEmails(inquilino.email, inquilino.email2);
+    const cuenta = await this.cuentaParaCambios(
+      dniAnterior,
+      emailAnterior,
+      inquilino.dniNormalizado,
+      inquilino.email,
+    );
 
     let guardado: typeof inquilino;
     try {
@@ -377,14 +384,52 @@ export class InquilinosService {
     } catch (error) {
       throw conflictFrom(error);
     }
-    // The account follows its stays by DNI (SPEC 05).
-    if (dniCambiado) {
+    // The linked account follows its stay in DNI and email (SPEC 05).
+    if (cuenta) {
       await this.userModel.updateOne(
-        { dniNormalizado: dniAnterior, role: 'inquilino' },
-        { $set: { dniNormalizado: inquilino.dniNormalizado } },
+        { _id: cuenta._id },
+        {
+          $set: {
+            dniNormalizado: inquilino.dniNormalizado,
+            email: inquilino.email,
+          },
+        },
       );
     }
     return guardado;
+  }
+
+  /**
+   * Before a DNI or email change: the account linked to the stay (previous DNI and email), if any,
+   * and 409 when another account already has the new DNI or email. `null` when nothing changes.
+   */
+  private async cuentaParaCambios(
+    dniAnterior: string,
+    emailAnterior: string,
+    dni: string,
+    email: string,
+  ): Promise<{ _id: unknown } | null> {
+    const dniCambiado = dni !== dniAnterior;
+    const emailCambiado = email !== emailAnterior;
+    if (!dniCambiado && !emailCambiado) return null;
+
+    const cuenta = await this.userModel.findOne({
+      dniNormalizado: dniAnterior,
+      email: emailAnterior,
+      role: 'inquilino',
+    });
+    const otra = (filtro: Record<string, unknown>) =>
+      this.userModel.exists(
+        cuenta ? { ...filtro, _id: { $ne: cuenta._id } } : filtro,
+      );
+    if (dniCambiado && (await otra({ dniNormalizado: dni }))) {
+      throw new ConflictException(CUENTA_CON_ESE_DNI);
+    }
+    // Only a linked account changes its login email; without one, the stay's email is free.
+    if (cuenta && emailCambiado && (await otra({ email }))) {
+      throw new ConflictException(CUENTA_CON_ESE_CORREO);
+    }
+    return cuenta;
   }
 
   async liberar(id: string, dto: LiberarInquilinoDto) {
@@ -396,7 +441,20 @@ export class InquilinosService {
       );
     }
     inquilino.fechaSalida = fechaSalida;
-    return inquilino.save();
+    const guardado = await inquilino.save();
+    if (!inquilino.unidad) {
+      // Discarding a pending tenant also deactivates its account and frees the DNI, so whoever
+      // registered with someone else's DNI loses access and the real owner can register.
+      await this.userModel.updateOne(
+        {
+          dniNormalizado: inquilino.dniNormalizado,
+          email: inquilino.email,
+          role: 'inquilino',
+        },
+        { $set: { isActive: false }, $unset: { dniNormalizado: 1 } },
+      );
+    }
+    return guardado;
   }
 
   /** Current stays (one per occupied unit). */

@@ -221,7 +221,13 @@ describe('InquilinosService (SPEC 05)', () => {
       unidadModel.find.mockReturnValue(
         query([{ _id: UNIDAD, tipo: 'habitacion', identificador: '4' }]),
       );
-      userModel.find.mockReturnValue(query(['1']));
+      // Bruno has an account with his DNI but another email: not linked.
+      userModel.find.mockReturnValue(
+        query([
+          { dniNormalizado: '1', email: 'ana@x.com' },
+          { dniNormalizado: '2', email: 'otro@x.com' },
+        ]),
+      );
     };
 
     it('returns every current stay with sede, unit, state and account', async () => {
@@ -365,7 +371,7 @@ describe('InquilinosService (SPEC 05)', () => {
     });
   });
 
-  describe('actualizar (DNI and account)', () => {
+  describe('actualizar (linked account by DNI and email)', () => {
     const vigente = () =>
       doc({
         _id: 'i1',
@@ -376,22 +382,61 @@ describe('InquilinosService (SPEC 05)', () => {
         unidad: UNIDAD,
         fechaSalida: null,
       });
+    const cuenta = { _id: 'u1' };
 
-    it('moves the linked account to the new DNI', async () => {
+    it('looks the linked account up by the previous DNI and email', async () => {
       inquilinoModel.findById.mockResolvedValue(vigente());
+      userModel.findOne.mockResolvedValue(cuenta);
       userModel.exists.mockResolvedValue(null);
 
       await service.actualizar('i1', { dni: '2.000' });
 
+      expect(userModel.findOne).toHaveBeenCalledWith({
+        dniNormalizado: '1',
+        email: 'a@x.com',
+        role: 'inquilino',
+      });
       expect(userModel.updateOne).toHaveBeenCalledWith(
-        { dniNormalizado: '1', role: 'inquilino' },
-        { $set: { dniNormalizado: '2000' } },
+        { _id: 'u1' },
+        { $set: { dniNormalizado: '2000', email: 'a@x.com' } },
       );
+    });
+
+    it('moves the linked account to the new email too', async () => {
+      inquilinoModel.findById.mockResolvedValue(vigente());
+      userModel.findOne.mockResolvedValue(cuenta);
+      userModel.exists.mockResolvedValue(null);
+
+      await service.actualizar('i1', { email: 'Nueva@X.com' });
+
+      expect(userModel.exists).toHaveBeenCalledWith({
+        email: 'nueva@x.com',
+        _id: { $ne: 'u1' },
+      });
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'u1' },
+        { $set: { dniNormalizado: '1', email: 'nueva@x.com' } },
+      );
+    });
+
+    it('answers 409 Ya hay una cuenta con ese correo before saving', async () => {
+      const inquilino = vigente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      userModel.findOne.mockResolvedValue(cuenta);
+      userModel.exists.mockResolvedValue({ _id: 'u2' });
+
+      await expect(
+        service.actualizar('i1', { email: 'otra@x.com' }),
+      ).rejects.toThrow(
+        new ConflictException('Ya hay una cuenta con ese correo'),
+      );
+      expect(inquilino.save).not.toHaveBeenCalled();
     });
 
     it('answers 409 Ya hay una cuenta con ese DNI before saving', async () => {
       const inquilino = vigente();
       inquilinoModel.findById.mockResolvedValue(inquilino);
+      userModel.findOne.mockResolvedValue(null);
       userModel.exists.mockResolvedValue({ _id: 'u2' });
 
       await expect(service.actualizar('i1', { dni: '2' })).rejects.toThrow(
@@ -401,20 +446,67 @@ describe('InquilinosService (SPEC 05)', () => {
       expect(userModel.updateOne).not.toHaveBeenCalled();
     });
 
-    it('does not touch accounts when the DNI is the same once normalized', async () => {
+    it('changes no account when none is linked', async () => {
+      inquilinoModel.findById.mockResolvedValue(vigente());
+      userModel.findOne.mockResolvedValue(null);
+      userModel.exists.mockResolvedValue(null);
+
+      await service.actualizar('i1', { dni: '2', email: 'b@x.com' });
+
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('does not touch accounts when DNI and email stay the same', async () => {
       inquilinoModel.findById.mockResolvedValue(vigente());
       await service.actualizar('i1', {
         dni: ' 1 ',
+        email: 'A@x.com',
         fechaEntrada: '2026-02-01',
       });
-      expect(userModel.exists).not.toHaveBeenCalled();
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('liberar (discard frees the account)', () => {
+    const estadia = (unidad: Types.ObjectId | null) =>
+      doc({
+        _id: 'i1',
+        dniNormalizado: '1',
+        email: 'a@x.com',
+        unidad,
+        fechaEntrada: new Date('2026-12-01T00:00:00.000Z'),
+        fechaSalida: null as Date | null,
+      });
+
+    it('deactivates the linked account and unsets its DNI when discarding a pending tenant', async () => {
+      const inquilino = estadia(null);
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+
+      await service.liberar('i1', {});
+
+      expect(inquilino.fechaSalida).toEqual(
+        new Date('2026-12-22T00:00:00.000Z'),
+      );
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { dniNormalizado: '1', email: 'a@x.com', role: 'inquilino' },
+        { $set: { isActive: false }, $unset: { dniNormalizado: 1 } },
+      );
+    });
+
+    it('keeps the account of a confirmed tenant that leaves', async () => {
+      inquilinoModel.findById.mockResolvedValue(estadia(UNIDAD));
+      await service.liberar('i1', {});
       expect(userModel.updateOne).not.toHaveBeenCalled();
     });
   });
 
   describe('resetearPassword', () => {
     it('stores a hash of a new 10-character password and returns it once', async () => {
-      inquilinoModel.findById.mockResolvedValue({ dniNormalizado: '1' });
+      inquilinoModel.findById.mockResolvedValue({
+        dniNormalizado: '1',
+        email: 'a@x.com',
+      });
       const user = doc({ password: 'old-hash' as string | undefined });
       userModel.findOne.mockResolvedValue(user);
 
@@ -423,6 +515,7 @@ describe('InquilinosService (SPEC 05)', () => {
       expect(passwordTemporal).toMatch(/^[A-Za-z0-9]{10}$/);
       expect(userModel.findOne).toHaveBeenCalledWith({
         dniNormalizado: '1',
+        email: 'a@x.com',
         role: 'inquilino',
       });
       expect(user.password).not.toBe('old-hash');
@@ -477,6 +570,7 @@ describe('InquilinosService (SPEC 05)', () => {
       });
       expect(inquilinoModel.findOne).toHaveBeenCalledWith({
         dniNormalizado: '1000',
+        email: 'ana@x.com',
         fechaSalida: null,
       });
     });

@@ -80,10 +80,10 @@ Rutas útiles:
 - Inquilinos desde el panel del admin (SPEC 05, token de admin):
   - `GET /api/inquilinos?estado=pendiente|confirmado`: estadías vigentes con `sede` (`{ _id, nombre }` o `null`), `unidad` (`{ _id, tipo, identificador }` o `null`), `estado` y `tieneCuenta`. Sin `estado`, todas. Un **pendiente** no tiene unidad; un **confirmado** sí.
   - `POST /api/inquilinos` con `{ nombre, apellido, dni, email, email2?, sedeId, unidadId?, fechaEntrada? }` → `201`. Sin `unidadId` queda pendiente.
-  - `PATCH /api/inquilinos/:id` acepta además `{ sedeId?, unidadId? }`, solo mientras el inquilino está pendiente. Asignar la unidad lo confirma. Si se cambia el DNI, la cuenta vinculada pasa al DNI nuevo.
-  - `POST /api/inquilinos/:id/liberar` también descarta a un pendiente.
+  - `PATCH /api/inquilinos/:id` acepta además `{ sedeId?, unidadId? }`, solo mientras el inquilino está pendiente. Asignar la unidad lo confirma. Una cuenta está vinculada a una estadía solo si coinciden el DNI **y** el correo. Si el admin cambia el DNI o el correo, la cuenta vinculada se actualiza igual, y su correo de login pasa a ser el nuevo (`409` si otra cuenta ya lo tiene).
+  - `POST /api/inquilinos/:id/liberar` también descarta a un pendiente. En ese caso desactiva su cuenta y le quita el DNI: si alguien se registró con un DNI ajeno, pierde el acceso, y el dueño del DNI puede registrarse.
   - `POST /api/inquilinos/:id/reset-password` → `200` con `{ passwordTemporal }` (10 caracteres). Se muestra una sola vez.
-  - Errores nuevos: `400` `La unidad no pertenece a la sede`, `404` (`Sede no encontrada` / `El inquilino no tiene cuenta`), `409` (`El inquilino ya tiene unidad` / `Ya hay una cuenta con ese DNI`).
+  - Errores nuevos: `400` `La unidad no pertenece a la sede`, `404` (`Sede no encontrada` / `El inquilino no tiene cuenta`), `409` (`El inquilino ya tiene unidad` / `Ya hay una cuenta con ese DNI` / `Ya hay una cuenta con ese correo`).
 - Cuentas de inquilinos (SPEC 05, públicas salvo `me`). Responden `{ success, message, data }`, y `data` trae `{ access_token, perfil }`. El token del inquilino dura 24 h, como el del admin.
   - `GET /api/sedes/opciones` → `200` con `[{ _id, nombre }]` de las sedes activas, la principal primero (para el select del registro).
   - `POST /api/auth/inquilinos/registro` con `{ nombre, apellido, dni, email, password, sedeId }` → `201`. La contraseña tiene entre 8 y 72 caracteres. Reglas, en orden:

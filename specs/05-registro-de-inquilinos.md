@@ -37,7 +37,8 @@ Esta spec cubre los dos repositorios:
   - «Asignar unidad» en los pendientes: select con las unidades libres y activas de su sede. Al asignarla, el inquilino pasa a confirmado.
   - «Descartar» en los pendientes: cierra la estadía con la fecha de hoy, igual que «Liberar» de la SPEC 03.
   - «Resetear contraseña» en los que tienen cuenta: genera una contraseña temporal y la muestra una sola vez en un modal.
-- Vinculación por DNI: un inquilino que cargó el admin y después se registra con el mismo DNI y el mismo correo queda unido a su registro, sin duplicarse.
+- Vinculación por DNI y correo: un inquilino que cargó el admin y después se registra con el mismo DNI y el mismo correo queda unido a su registro, sin duplicarse. Una cuenta solo ve las estadías con su DNI **y** su correo.
+- «Descartar» un pendiente que tiene cuenta desactiva esa cuenta y le quita el DNI. Así alguien que se registró con un DNI ajeno pierde el acceso, y el dueño del DNI puede registrarse.
 - Permisos por rol: todos los endpoints del admin exigen `role: 'admin'`. Un token de inquilino responde 403.
 - Tests del backend y del frontend, e2e de los flujos, y documentación en los dos `README.md`, incluidos los pasos para crear el OAuth Client ID de Google.
 
@@ -89,9 +90,10 @@ UserSchema.index({ dniNormalizado: 1 }, { unique: true, partialFilterExpression:
 
 Reglas:
 
-- La cuenta es la persona. Sus estadías se encuentran por `dniNormalizado`: la vigente es la de `inquilinos` con ese DNI y `fechaSalida: null`.
+- La cuenta es la persona. Sus estadías se encuentran por `dniNormalizado` **y** `email`: la vigente es la de `inquilinos` con ese DNI, ese correo y `fechaSalida: null`. Conocer solo el DNI no da acceso a la estadía de otra persona.
 - La contraseña tiene entre 8 y 72 caracteres.
-- Si el admin cambia el DNI de una estadía vigente, también se actualiza el `dniNormalizado` de la cuenta vinculada.
+- Si el admin cambia el DNI o el correo de una estadía vigente, la cuenta vinculada (mismo DNI y correo) se actualiza igual, y su correo de login pasa a ser el nuevo. Si otra cuenta ya tiene ese DNI o ese correo, responde 409 `Ya hay una cuenta con ese DNI` / `Ya hay una cuenta con ese correo`.
+- «Descartar» (liberar) un pendiente desactiva su cuenta vinculada (`isActive: false`) y le quita el `dniNormalizado`. Liberar a un confirmado no cambia su cuenta: queda «Sin estadía».
 - Un login con Google cuyo correo ya tiene una cuenta de inquilino con contraseña agrega el `googleId` a esa cuenta. Google tiene que informar `email_verified: true`.
 
 ### `inquilinos` (cambia)
@@ -169,7 +171,7 @@ Todos responden con `{ success, message, data }`.
 | `GET /api/inquilinos?estado=pendiente\|confirmado` | — | 200. Las estadías vigentes con `sede`, `unidad`, `estado` y `tieneCuenta`. Sin `estado`, todas. |
 | `POST /api/inquilinos` | `{ nombre, apellido, dni, email, email2?, sedeId, unidadId?, fechaEntrada? }` | 201. El inquilino creado. |
 | `PATCH /api/inquilinos/:id` | Lo de la SPEC 03 más `{ sedeId?, unidadId? }` | 200. El inquilino actualizado. |
-| `POST /api/inquilinos/:id/liberar` | `{ fechaSalida? }` | 200. También sirve para descartar a un pendiente. |
+| `POST /api/inquilinos/:id/liberar` | `{ fechaSalida? }` | 200. También sirve para descartar a un pendiente, y en ese caso desactiva su cuenta. |
 | `POST /api/inquilinos/:id/reset-password` | — | 200. `{ passwordTemporal }` (10 caracteres). |
 
 El resto de los endpoints protegidos de hoy (sedes, unidades, inquilinos, comprobantes y los privados de calculos-medidor) pasan a exigir `role: 'admin'`.
@@ -268,7 +270,9 @@ Dependencia nueva en el backend: `google-auth-library` (verifica el ID token). E
 - [ ] «Agregar inquilino» sin unidad lo crea pendiente, y con unidad lo crea confirmado.
 - [ ] «Editar» permite cambiar la fecha de registro, y el perfil del inquilino muestra la fecha nueva.
 - [ ] Cambiar la sede o la unidad de un inquilino confirmado responde 409 `El inquilino ya tiene unidad`.
-- [ ] «Descartar» saca al pendiente de la lista, y su perfil muestra «No tenés una estadía vigente.».
+- [ ] «Descartar» saca al pendiente de la lista, y su cuenta queda desactivada: su login responde 401 `Credenciales incorrectas`.
+- [ ] Si alguien se registró con el DNI de otra persona y el admin lo descarta, el dueño del DNI puede registrarse con su propio correo, y la cuenta descartada no ve sus datos.
+- [ ] Una cuenta cuyo correo no coincide con el de la estadía de su DNI no la ve en su perfil («Sin estadía»), no figura como «Tiene cuenta» y no se resetea desde esa estadía.
 - [ ] «Resetear contraseña» muestra la contraseña temporal una sola vez, y con ella el inquilino puede iniciar sesión. La contraseña anterior deja de funcionar.
 - [ ] Al iniciar el backend con estadías de la SPEC 03, todas quedan con `sede` y el índice de unidad pasa a ignorar los pendientes. Un segundo arranque no cambia nada.
 - [ ] Dos inquilinos pendientes en la misma sede se guardan sin error de índice.
@@ -285,7 +289,9 @@ Dependencia nueva en el backend: `google-auth-library` (verifica el ID token). E
 - **No:** exigir sesión en Medidores y Vouchers. Va en otra spec.
 - **Sí:** las cuentas viven en `users` con `role: 'inquilino'`, y reusan el login, bcrypt y el JWT de hoy.
 - **No:** una colección aparte de cuentas. Duplicaría la autenticación.
-- **Sí:** la cuenta se vincula a sus estadías por `dniNormalizado`. Así, los inquilinos que cargó el admin quedan unidos cuando se registran, y una estadía nueva con el mismo DNI se ve en su perfil sin pasos extra.
+- **Sí:** la cuenta se vincula a sus estadías por `dniNormalizado` y `email`. Los inquilinos que cargó el admin quedan unidos cuando se registran con su correo, y una estadía nueva con el mismo DNI y correo se ve en su perfil sin pasos extra.
+- **No (corregido en la revisión):** vincular solo por DNI. Alguien que se registraba con un DNI ajeno veía después la estadía real de esa persona, le bloqueaba el registro y recibía el reseteo de contraseña.
+- **Sí:** descartar un pendiente desactiva su cuenta y le quita el DNI, en vez de borrarla. Borrar cuentas sigue fuera de alcance.
 - **Sí:** vincular solo si coinciden el DNI y el correo. Conocer el DNI de alguien no alcanza para quedarse con su registro.
 - **Sí:** «Nombre» y «Apellido» en dos campos, como el modelo de la SPEC 03.
 - **Sí:** la fecha de registro es la `fechaEntrada` de la SPEC 03. Solo el admin la cambia, para ajustarla al contrato.
