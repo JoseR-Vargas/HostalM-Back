@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -12,8 +14,10 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import {
+  CreateInquilinoAdminDto,
   CreateInquilinoDto,
   LiberarInquilinoDto,
+  ListarInquilinosQuery,
   UpdateInquilinoDto,
 } from './dto/inquilino.dto';
 import { InquilinosService } from './inquilinos.service';
@@ -23,6 +27,26 @@ import { InquilinosService } from './inquilinos.service';
 @Roles('admin')
 export class InquilinosController {
   constructor(private readonly inquilinosService: InquilinosService) {}
+
+  @Get('inquilinos')
+  async listar(@Query() query: ListarInquilinosQuery) {
+    const data = await this.inquilinosService.listar(query.estado);
+    return { success: true, message: 'Inquilinos obtenidos', data };
+  }
+
+  @Post('inquilinos')
+  @HttpCode(201)
+  async crearEnSede(@Body() dto: CreateInquilinoAdminDto) {
+    const data = await this.inquilinosService.crearEnSede(dto);
+    return { success: true, message: 'Inquilino cargado', data };
+  }
+
+  @Post('inquilinos/:id/reset-password')
+  @HttpCode(200)
+  async resetearPassword(@Param('id', ParseObjectIdPipe) id: string) {
+    const data = await this.inquilinosService.resetearPassword(id);
+    return { success: true, message: 'Contraseña reseteada', data };
+  }
 
   @Post('unidades/:id/inquilino')
   @HttpCode(201)

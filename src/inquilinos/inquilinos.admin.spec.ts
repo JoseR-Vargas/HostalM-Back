@@ -1,0 +1,515 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import * as bcrypt from 'bcryptjs';
+import { Types } from 'mongoose';
+import { User } from '../auth/schemas/user.schema';
+import { Sede } from '../sedes/schemas/sede.schema';
+import { Unidad } from '../sedes/schemas/unidad.schema';
+import { InquilinosService } from './inquilinos.service';
+import { Inquilino } from './schemas/inquilino.schema';
+
+/** A mongoose query: chainable `sort`, resolved by `lean`. */
+interface FakeQuery {
+  sort: jest.Mock<FakeQuery>;
+  lean: jest.Mock<Promise<unknown>>;
+  distinct: jest.Mock<Promise<unknown>>;
+}
+const query = (value: unknown): FakeQuery => {
+  const q: FakeQuery = {
+    sort: jest.fn((): FakeQuery => q),
+    lean: jest.fn(() => Promise.resolve(value)),
+    distinct: jest.fn(() => Promise.resolve(value)),
+  };
+  return q;
+};
+
+function doc<T extends object>(fields: T) {
+  const document = { ...fields, save: jest.fn() };
+  document.save.mockResolvedValue(document);
+  return document;
+}
+
+const duplicateKeyOn = (field: string) =>
+  Object.assign(new Error('E11000 duplicate key error'), {
+    code: 11000,
+    keyPattern: { [field]: 1 },
+  });
+
+const SEDE = new Types.ObjectId();
+const OTRA_SEDE = new Types.ObjectId();
+const UNIDAD = new Types.ObjectId();
+const DATOS = {
+  nombre: 'Jennifer',
+  apellido: 'Martínez',
+  dni: '12.345.678',
+  email: 'Jennifer@Example.com',
+  sedeId: SEDE.toString(),
+};
+
+describe('InquilinosService (SPEC 05)', () => {
+  let service: InquilinosService;
+  const inquilinoModel = {
+    create: jest.fn(),
+    findById: jest.fn(),
+    find: jest.fn(),
+    findOne: jest.fn(),
+    exists: jest.fn(),
+    deleteOne: jest.fn(),
+  };
+  const unidadModel = { findById: jest.fn(), find: jest.fn() };
+  const sedeModel = { findById: jest.fn(), find: jest.fn() };
+  const userModel = {
+    find: jest.fn(),
+    findOne: jest.fn(),
+    exists: jest.fn(),
+    updateOne: jest.fn(),
+  };
+
+  const sedeActiva = () =>
+    sedeModel.findById.mockResolvedValue({ _id: SEDE, activa: true });
+  const unidadActiva = (sede = SEDE) =>
+    unidadModel.findById.mockResolvedValue({ _id: UNIDAD, sede, activa: true });
+
+  beforeEach(async () => {
+    jest.resetAllMocks();
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-22T15:00:00Z'));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        InquilinosService,
+        { provide: getModelToken(Inquilino.name), useValue: inquilinoModel },
+        { provide: getModelToken(Unidad.name), useValue: unidadModel },
+        { provide: getModelToken(Sede.name), useValue: sedeModel },
+        { provide: getModelToken(User.name), useValue: userModel },
+      ],
+    }).compile();
+    service = moduleRef.get(InquilinosService);
+    inquilinoModel.create.mockImplementation((data: object) =>
+      Promise.resolve({ _id: 'i1', ...data }),
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  describe('crearEnSede', () => {
+    it('creates a pending stay (no unit) in the sede, today in Argentina', async () => {
+      sedeActiva();
+
+      await service.crearEnSede(DATOS);
+
+      expect(inquilinoModel.create).toHaveBeenCalledWith({
+        nombre: 'Jennifer',
+        apellido: 'Martínez',
+        dni: '12.345.678',
+        dniNormalizado: '12345678',
+        email: 'jennifer@example.com',
+        email2: undefined,
+        sede: DATOS.sedeId,
+        unidad: null,
+        fechaEntrada: new Date('2026-12-22T00:00:00.000Z'),
+        fechaSalida: null,
+      });
+    });
+
+    it('creates a confirmed stay when a unit of the sede is given', async () => {
+      sedeActiva();
+      unidadActiva();
+
+      await service.crearEnSede({
+        ...DATOS,
+        unidadId: UNIDAD.toString(),
+        fechaEntrada: '2026-01-05',
+      });
+
+      expect(inquilinoModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          unidad: UNIDAD.toString(),
+          fechaEntrada: new Date('2026-01-05T00:00:00.000Z'),
+        }),
+      );
+    });
+
+    it('answers 404 Sede no encontrada', async () => {
+      sedeModel.findById.mockResolvedValue(null);
+      await expect(service.crearEnSede(DATOS)).rejects.toThrow(
+        new NotFoundException('Sede no encontrada'),
+      );
+    });
+
+    it('answers 409 when the sede is inactive', async () => {
+      sedeModel.findById.mockResolvedValue({ _id: SEDE, activa: false });
+      await expect(service.crearEnSede(DATOS)).rejects.toThrow(
+        new ConflictException('La sede está inactiva'),
+      );
+    });
+
+    it('answers 400 when the unit belongs to another sede', async () => {
+      sedeActiva();
+      unidadActiva(OTRA_SEDE);
+      await expect(
+        service.crearEnSede({ ...DATOS, unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(
+        new BadRequestException('La unidad no pertenece a la sede'),
+      );
+      expect(inquilinoModel.create).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 and 409 for a missing or inactive unit', async () => {
+      sedeActiva();
+      unidadModel.findById.mockResolvedValue(null);
+      await expect(
+        service.crearEnSede({ ...DATOS, unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(new NotFoundException('Unidad no encontrada'));
+
+      unidadModel.findById.mockResolvedValue({
+        _id: UNIDAD,
+        sede: SEDE,
+        activa: false,
+      });
+      await expect(
+        service.crearEnSede({ ...DATOS, unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(new ConflictException('La unidad está inactiva'));
+    });
+
+    it('translates the unique indexes into the SPEC 03 conflicts', async () => {
+      sedeActiva();
+      inquilinoModel.create.mockRejectedValue(duplicateKeyOn('dniNormalizado'));
+      await expect(service.crearEnSede(DATOS)).rejects.toThrow(
+        new ConflictException('Ya hay un inquilino vigente con ese DNI'),
+      );
+    });
+  });
+
+  describe('listar', () => {
+    const estadias = [
+      {
+        _id: 'i1',
+        nombre: 'Ana',
+        apellido: 'Paz',
+        dni: '1',
+        dniNormalizado: '1',
+        email: 'ana@x.com',
+        sede: SEDE,
+        unidad: null,
+        fechaEntrada: new Date('2026-12-22T00:00:00.000Z'),
+      },
+      {
+        _id: 'i2',
+        nombre: 'Bruno',
+        apellido: 'Sosa',
+        dni: '2',
+        dniNormalizado: '2',
+        email: 'bruno@x.com',
+        email2: 'b2@x.com',
+        sede: SEDE,
+        unidad: UNIDAD,
+        fechaEntrada: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ];
+
+    const mockLists = (list: unknown[]) => {
+      inquilinoModel.find.mockReturnValue(query(list));
+      sedeModel.find.mockReturnValue(
+        query([{ _id: SEDE, nombre: 'Hostal Mayelewoo', activa: true }]),
+      );
+      unidadModel.find.mockReturnValue(
+        query([{ _id: UNIDAD, tipo: 'habitacion', identificador: '4' }]),
+      );
+      userModel.find.mockReturnValue(query(['1']));
+    };
+
+    it('returns every current stay with sede, unit, state and account', async () => {
+      mockLists(estadias);
+
+      await expect(service.listar()).resolves.toEqual([
+        {
+          _id: 'i1',
+          nombre: 'Ana',
+          apellido: 'Paz',
+          dni: '1',
+          email: 'ana@x.com',
+          email2: null,
+          fechaEntrada: estadias[0].fechaEntrada,
+          sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
+          unidad: null,
+          estado: 'pendiente',
+          tieneCuenta: true,
+        },
+        {
+          _id: 'i2',
+          nombre: 'Bruno',
+          apellido: 'Sosa',
+          dni: '2',
+          email: 'bruno@x.com',
+          email2: 'b2@x.com',
+          fechaEntrada: estadias[1].fechaEntrada,
+          sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
+          unidad: { _id: UNIDAD, tipo: 'habitacion', identificador: '4' },
+          estado: 'confirmado',
+          tieneCuenta: false,
+        },
+      ]);
+      expect(inquilinoModel.find).toHaveBeenCalledWith({ fechaSalida: null });
+    });
+
+    it('filters pending and confirmed stays', async () => {
+      mockLists([]);
+      await service.listar('pendiente');
+      expect(inquilinoModel.find).toHaveBeenLastCalledWith({
+        fechaSalida: null,
+        unidad: null,
+      });
+      await service.listar('confirmado');
+      expect(inquilinoModel.find).toHaveBeenLastCalledWith({
+        fechaSalida: null,
+        unidad: { $ne: null },
+      });
+    });
+
+    it('shows a missing sede as null', async () => {
+      mockLists([{ ...estadias[0], sede: undefined }]);
+      const [item] = await service.listar();
+      expect(item.sede).toBeNull();
+    });
+  });
+
+  describe('actualizar (sede and unit)', () => {
+    const pendiente = () =>
+      doc({
+        _id: 'i1',
+        dni: '1',
+        dniNormalizado: '1',
+        email: 'a@x.com',
+        sede: SEDE,
+        unidad: null as Types.ObjectId | null,
+        fechaSalida: null,
+      });
+
+    it('assigns a unit of its sede to a pending tenant', async () => {
+      const inquilino = pendiente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      unidadActiva();
+
+      await service.actualizar('i1', { unidadId: UNIDAD.toString() });
+
+      expect(String(inquilino.unidad)).toBe(UNIDAD.toString());
+      expect(inquilino.save).toHaveBeenCalled();
+    });
+
+    it('changes the sede of a pending tenant', async () => {
+      const inquilino = pendiente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      sedeModel.findById.mockResolvedValue({ _id: OTRA_SEDE, activa: true });
+
+      await service.actualizar('i1', { sedeId: OTRA_SEDE.toString() });
+
+      expect(String(inquilino.sede)).toBe(OTRA_SEDE.toString());
+    });
+
+    it('answers 400 when the unit is not of its sede', async () => {
+      inquilinoModel.findById.mockResolvedValue(pendiente());
+      unidadActiva(OTRA_SEDE);
+      await expect(
+        service.actualizar('i1', { unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(
+        new BadRequestException('La unidad no pertenece a la sede'),
+      );
+    });
+
+    it('answers 409 El inquilino ya tiene unidad for a confirmed tenant', async () => {
+      const inquilino = pendiente();
+      inquilino.unidad = UNIDAD;
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+
+      for (const dto of [
+        { unidadId: new Types.ObjectId().toString() },
+        { sedeId: OTRA_SEDE.toString() },
+      ]) {
+        await expect(service.actualizar('i1', dto)).rejects.toThrow(
+          new ConflictException('El inquilino ya tiene unidad'),
+        );
+      }
+      expect(inquilino.save).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the unit is already taken', async () => {
+      const inquilino = pendiente();
+      inquilino.save.mockRejectedValue(duplicateKeyOn('unidad'));
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      unidadActiva();
+      await expect(
+        service.actualizar('i1', { unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(
+        new ConflictException('La unidad ya tiene un inquilino'),
+      );
+    });
+  });
+
+  describe('actualizar (DNI and account)', () => {
+    const vigente = () =>
+      doc({
+        _id: 'i1',
+        dni: '1',
+        dniNormalizado: '1',
+        email: 'a@x.com',
+        sede: SEDE,
+        unidad: UNIDAD,
+        fechaSalida: null,
+      });
+
+    it('moves the linked account to the new DNI', async () => {
+      inquilinoModel.findById.mockResolvedValue(vigente());
+      userModel.exists.mockResolvedValue(null);
+
+      await service.actualizar('i1', { dni: '2.000' });
+
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { dniNormalizado: '1', role: 'inquilino' },
+        { $set: { dniNormalizado: '2000' } },
+      );
+    });
+
+    it('answers 409 Ya hay una cuenta con ese DNI before saving', async () => {
+      const inquilino = vigente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      userModel.exists.mockResolvedValue({ _id: 'u2' });
+
+      await expect(service.actualizar('i1', { dni: '2' })).rejects.toThrow(
+        new ConflictException('Ya hay una cuenta con ese DNI'),
+      );
+      expect(inquilino.save).not.toHaveBeenCalled();
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('does not touch accounts when the DNI is the same once normalized', async () => {
+      inquilinoModel.findById.mockResolvedValue(vigente());
+      await service.actualizar('i1', {
+        dni: ' 1 ',
+        fechaEntrada: '2026-02-01',
+      });
+      expect(userModel.exists).not.toHaveBeenCalled();
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetearPassword', () => {
+    it('stores a hash of a new 10-character password and returns it once', async () => {
+      inquilinoModel.findById.mockResolvedValue({ dniNormalizado: '1' });
+      const user = doc({ password: 'old-hash' as string | undefined });
+      userModel.findOne.mockResolvedValue(user);
+
+      const { passwordTemporal } = await service.resetearPassword('i1');
+
+      expect(passwordTemporal).toMatch(/^[A-Za-z0-9]{10}$/);
+      expect(userModel.findOne).toHaveBeenCalledWith({
+        dniNormalizado: '1',
+        role: 'inquilino',
+      });
+      expect(user.password).not.toBe('old-hash');
+      await expect(
+        bcrypt.compare(passwordTemporal, user.password as string),
+      ).resolves.toBe(true);
+      expect(user.save).toHaveBeenCalled();
+    });
+
+    it('answers 404 El inquilino no tiene cuenta', async () => {
+      inquilinoModel.findById.mockResolvedValue({ dniNormalizado: '1' });
+      userModel.findOne.mockResolvedValue(null);
+      await expect(service.resetearPassword('i1')).rejects.toThrow(
+        new NotFoundException('El inquilino no tiene cuenta'),
+      );
+    });
+
+    it('answers 404 Inquilino no encontrado', async () => {
+      inquilinoModel.findById.mockResolvedValue(null);
+      await expect(service.resetearPassword('i1')).rejects.toThrow(
+        new NotFoundException('Inquilino no encontrado'),
+      );
+    });
+  });
+
+  describe('perfilPorDni', () => {
+    it('describes a pending stay', async () => {
+      inquilinoModel.findOne.mockReturnValue(
+        query({
+          nombre: 'Ana',
+          apellido: 'Paz',
+          dni: '1.000',
+          sede: SEDE,
+          unidad: null,
+          fechaEntrada: new Date('2026-12-22T00:00:00.000Z'),
+          fechaSalida: null,
+        }),
+      );
+      sedeModel.findById.mockReturnValue(
+        query({ _id: SEDE, nombre: 'Hostal Mayelewoo' }),
+      );
+
+      await expect(service.perfilPorDni('1000', 'ana@x.com')).resolves.toEqual({
+        nombre: 'Ana',
+        apellido: 'Paz',
+        dni: '1.000',
+        email: 'ana@x.com',
+        estado: 'pendiente',
+        sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
+        unidad: null,
+        fechaEntrada: '2026-12-22',
+      });
+      expect(inquilinoModel.findOne).toHaveBeenCalledWith({
+        dniNormalizado: '1000',
+        fechaSalida: null,
+      });
+    });
+
+    it('describes a confirmed stay with its unit', async () => {
+      inquilinoModel.findOne.mockReturnValue(
+        query({
+          nombre: 'Ana',
+          apellido: 'Paz',
+          dni: '1',
+          sede: SEDE,
+          unidad: UNIDAD,
+          fechaEntrada: new Date('2026-01-02T00:00:00.000Z'),
+        }),
+      );
+      sedeModel.findById.mockReturnValue(query({ _id: SEDE, nombre: 'H' }));
+      unidadModel.findById.mockReturnValue(
+        query({ _id: UNIDAD, tipo: 'apartamento', identificador: '2A' }),
+      );
+
+      const perfil = await service.perfilPorDni('1', 'a@x.com');
+      expect(perfil.estado).toBe('confirmado');
+      expect(perfil.unidad).toEqual({
+        _id: UNIDAD,
+        tipo: 'apartamento',
+        identificador: '2A',
+      });
+      expect(perfil.fechaEntrada).toBe('2026-01-02');
+    });
+
+    it('answers sin_estadia with the names of the last stay', async () => {
+      inquilinoModel.findOne
+        .mockReturnValueOnce(query(null))
+        .mockReturnValueOnce(
+          query({ nombre: 'Ana', apellido: 'Paz', dni: '1' }),
+        );
+
+      await expect(service.perfilPorDni('1', 'a@x.com')).resolves.toEqual({
+        nombre: 'Ana',
+        apellido: 'Paz',
+        dni: '1',
+        email: 'a@x.com',
+        estado: 'sin_estadia',
+        sede: null,
+        unidad: null,
+        fechaEntrada: null,
+      });
+    });
+  });
+});

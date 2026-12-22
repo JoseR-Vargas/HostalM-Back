@@ -6,6 +6,7 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import { User } from '../auth/schemas/user.schema';
 import { Sede } from '../sedes/schemas/sede.schema';
 import { Unidad } from '../sedes/schemas/unidad.schema';
 import { InquilinosService } from './inquilinos.service';
@@ -43,6 +44,8 @@ describe('InquilinosService', () => {
   };
   const unidadModel = { findById: jest.fn(), find: jest.fn() };
   const sedeModel = { findById: jest.fn() };
+  // A DNI change also looks for accounts (SPEC 05); none here.
+  const userModel = { exists: jest.fn(), updateOne: jest.fn() };
 
   const unidadActiva = () => {
     unidadModel.findById.mockResolvedValue({
@@ -62,6 +65,7 @@ describe('InquilinosService', () => {
         { provide: getModelToken(Inquilino.name), useValue: inquilinoModel },
         { provide: getModelToken(Unidad.name), useValue: unidadModel },
         { provide: getModelToken(Sede.name), useValue: sedeModel },
+        { provide: getModelToken(User.name), useValue: userModel },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);

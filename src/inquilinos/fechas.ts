@@ -18,3 +18,8 @@ export function isFechaValida(value: unknown): value is string {
 export function fechaToDate(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
 }
+
+/** A stored date (midnight UTC) back to `YYYY-MM-DD`. */
+export function dateToFecha(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}

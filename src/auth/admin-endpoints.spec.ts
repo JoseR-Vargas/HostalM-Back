@@ -19,7 +19,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 const SECRET = 'test-secret';
 const ID = '64b7f0c2a1b2c3d4e5f60718';
 
-/** Every admin endpoint that existed before SPEC 05. */
+/** Every admin endpoint, including the SPEC 05 tenant management ones. */
 const ADMIN_ENDPOINTS = [
   ['get', '/sedes'],
   ['post', '/sedes'],
@@ -29,6 +29,9 @@ const ADMIN_ENDPOINTS = [
   ['post', `/unidades/${ID}/inquilino`],
   ['patch', `/inquilinos/${ID}`],
   ['post', `/inquilinos/${ID}/liberar`],
+  ['get', '/inquilinos'],
+  ['post', '/inquilinos'],
+  ['post', `/inquilinos/${ID}/reset-password`],
   ['post', '/comprobantes/enviar'],
   ['get', '/calculos-medidor'],
   ['get', '/calculos-medidor/habitacion/3'],

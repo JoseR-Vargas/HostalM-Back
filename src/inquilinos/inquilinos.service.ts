@@ -6,16 +6,19 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import * as bcrypt from 'bcryptjs';
+import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
+import { User } from '../auth/schemas/user.schema';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import { Sede } from '../sedes/schemas/sede.schema';
-import { Unidad } from '../sedes/schemas/unidad.schema';
+import { TipoUnidad, Unidad } from '../sedes/schemas/unidad.schema';
 import {
   CreateInquilinoDto,
   LiberarInquilinoDto,
   UpdateInquilinoDto,
 } from './dto/inquilino.dto';
-import { fechaToDate, hoy } from './fechas';
+import { dateToFecha, fechaToDate, hoy } from './fechas';
 import {
   Inquilino,
   normalizarDni,
@@ -29,8 +32,92 @@ const NAMESPACE_NOT_FOUND = 26;
 
 const ESTADIA_TERMINADA = 'La estadía ya terminó';
 const EMAILS_IGUALES = 'El segundo correo debe ser distinto del primero';
+const SEDE_NO_ENCONTRADA = 'Sede no encontrada';
+const UNIDAD_NO_ENCONTRADA = 'Unidad no encontrada';
+const UNIDAD_DE_OTRA_SEDE = 'La unidad no pertenece a la sede';
+const YA_TIENE_UNIDAD = 'El inquilino ya tiene unidad';
+export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
+const SIN_CUENTA = 'El inquilino no tiene cuenta';
+
+/** Temporary passwords: no look-alike characters (0/O, 1/l/I). */
+const PASSWORD_ALFABETO =
+  'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const PASSWORD_TEMPORAL_LARGO = 10;
 
 export type InquilinoVigente = Inquilino & { _id: Types.ObjectId };
+export type EstadoInquilino = 'pendiente' | 'confirmado';
+
+type LeanSede = Sede & { _id: Types.ObjectId };
+type LeanUnidad = Unidad & { _id: Types.ObjectId };
+
+export interface SedeResumen {
+  _id: Types.ObjectId;
+  nombre: string;
+}
+export interface UnidadResumen {
+  _id: Types.ObjectId;
+  tipo: TipoUnidad;
+  identificador: string;
+}
+
+/** One row of GET /api/inquilinos. */
+export interface InquilinoListado {
+  _id: Types.ObjectId;
+  nombre: string;
+  apellido: string;
+  dni: string;
+  email: string;
+  email2: string | null;
+  fechaEntrada: Date;
+  sede: SedeResumen | null;
+  unidad: UnidadResumen | null;
+  estado: EstadoInquilino;
+  tieneCuenta: boolean;
+}
+
+/** The tenant's own view (GET /api/auth/inquilinos/me). */
+export interface PerfilInquilino {
+  nombre: string;
+  apellido: string;
+  dni: string;
+  email: string;
+  estado: EstadoInquilino | 'sin_estadia';
+  sede: SedeResumen | null;
+  unidad: UnidadResumen | null;
+  fechaEntrada: string | null;
+}
+
+/** A stay created with its sede: pending without `unidadId`, confirmed with it. */
+export interface DatosEstadia {
+  nombre: string;
+  apellido: string;
+  dni: string;
+  email: string;
+  email2?: string;
+  sedeId: string;
+  unidadId?: string;
+  fechaEntrada?: string;
+}
+
+const sedeResumen = (sede?: LeanSede | null): SedeResumen | null =>
+  sede ? { _id: sede._id, nombre: sede.nombre } : null;
+
+const unidadResumen = (unidad?: LeanUnidad | null): UnidadResumen | null =>
+  unidad
+    ? {
+        _id: unidad._id,
+        tipo: unidad.tipo,
+        identificador: unidad.identificador,
+      }
+    : null;
+
+function generarPasswordTemporal(): string {
+  let password = '';
+  for (let i = 0; i < PASSWORD_TEMPORAL_LARGO; i++) {
+    password += PASSWORD_ALFABETO[randomInt(PASSWORD_ALFABETO.length)];
+  }
+  return password;
+}
 
 const normalizarEmail = (email: string) => email.trim().toLowerCase();
 
@@ -68,7 +155,150 @@ export class InquilinosService {
     private readonly inquilinoModel: Model<Inquilino>,
     @InjectModel(Unidad.name) private readonly unidadModel: Model<Unidad>,
     @InjectModel(Sede.name) private readonly sedeModel: Model<Sede>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
   ) {}
+
+  async crearEnSede(dto: DatosEstadia) {
+    await this.sedeActiva(dto.sedeId);
+    if (dto.unidadId) await this.unidadActivaDeSede(dto.unidadId, dto.sedeId);
+
+    const email = normalizarEmail(dto.email);
+    const email2 = normalizarEmail2(dto.email2);
+    checkEmails(email, email2);
+
+    try {
+      return await this.inquilinoModel.create({
+        nombre: dto.nombre.trim(),
+        apellido: dto.apellido.trim(),
+        dni: dto.dni.trim(),
+        dniNormalizado: checkDni(dto.dni),
+        email,
+        email2,
+        sede: dto.sedeId,
+        unidad: dto.unidadId ?? null,
+        fechaEntrada: fechaToDate(dto.fechaEntrada ?? hoy()),
+        fechaSalida: null,
+      });
+    } catch (error) {
+      throw conflictFrom(error);
+    }
+  }
+
+  /** Removes a stay created a moment ago (used to undo a registration whose account failed). */
+  async eliminar(id: Types.ObjectId | string): Promise<void> {
+    await this.inquilinoModel.deleteOne({ _id: id });
+  }
+
+  /** The current stay of a DNI (already normalized), if any. */
+  vigentePorDni(dniNormalizado: string) {
+    return this.inquilinoModel
+      .findOne({ dniNormalizado, fechaSalida: null })
+      .lean<InquilinoVigente | null>();
+  }
+
+  async listar(estado?: EstadoInquilino): Promise<InquilinoListado[]> {
+    const filtro: Record<string, unknown> = { fechaSalida: null };
+    if (estado === 'pendiente') filtro.unidad = null;
+    if (estado === 'confirmado') filtro.unidad = { $ne: null };
+
+    const estadias = await this.inquilinoModel
+      .find(filtro)
+      .sort({ fechaEntrada: -1 })
+      .lean<InquilinoVigente[]>();
+    const [sedes, unidades, conCuenta] = await Promise.all([
+      this.sedeModel
+        .find({ _id: { $in: estadias.map((e) => e.sede).filter(Boolean) } })
+        .lean<LeanSede[]>(),
+      this.unidadModel
+        .find({ _id: { $in: estadias.map((e) => e.unidad).filter(Boolean) } })
+        .lean<LeanUnidad[]>(),
+      this.userModel
+        .find({
+          role: 'inquilino',
+          dniNormalizado: { $in: estadias.map((e) => e.dniNormalizado) },
+        })
+        .distinct('dniNormalizado') as Promise<string[]>,
+    ]);
+    const sedePorId = new Map(sedes.map((sede) => [String(sede._id), sede]));
+    const unidadPorId = new Map(unidades.map((u) => [String(u._id), u]));
+    const cuentas = new Set(conCuenta);
+
+    return estadias.map((e) => ({
+      _id: e._id,
+      nombre: e.nombre,
+      apellido: e.apellido,
+      dni: e.dni,
+      email: e.email,
+      email2: e.email2 ?? null,
+      fechaEntrada: e.fechaEntrada,
+      sede: sedeResumen(e.sede ? sedePorId.get(String(e.sede)) : null),
+      unidad: unidadResumen(
+        e.unidad ? unidadPorId.get(String(e.unidad)) : null,
+      ),
+      estado: e.unidad ? 'confirmado' : 'pendiente',
+      tieneCuenta: cuentas.has(e.dniNormalizado),
+    }));
+  }
+
+  /** The tenant's view: its current stay or, without one, the names of its last stay. */
+  async perfilPorDni(
+    dniNormalizado: string,
+    email: string,
+  ): Promise<PerfilInquilino> {
+    const vigente = await this.inquilinoModel
+      .findOne({ dniNormalizado, fechaSalida: null })
+      .lean<InquilinoVigente | null>();
+    if (!vigente) {
+      const ultima = await this.inquilinoModel
+        .findOne({ dniNormalizado })
+        .sort({ fechaEntrada: -1, createdAt: -1 })
+        .lean<InquilinoVigente | null>();
+      return {
+        nombre: ultima?.nombre ?? '',
+        apellido: ultima?.apellido ?? '',
+        dni: ultima?.dni ?? dniNormalizado,
+        email,
+        estado: 'sin_estadia',
+        sede: null,
+        unidad: null,
+        fechaEntrada: null,
+      };
+    }
+
+    const [sede, unidad] = await Promise.all([
+      vigente.sede
+        ? this.sedeModel.findById(vigente.sede).lean<LeanSede | null>()
+        : null,
+      vigente.unidad
+        ? this.unidadModel.findById(vigente.unidad).lean<LeanUnidad | null>()
+        : null,
+    ]);
+    return {
+      nombre: vigente.nombre,
+      apellido: vigente.apellido,
+      dni: vigente.dni,
+      email,
+      estado: vigente.unidad ? 'confirmado' : 'pendiente',
+      sede: sedeResumen(sede),
+      unidad: unidadResumen(unidad),
+      fechaEntrada: dateToFecha(vigente.fechaEntrada),
+    };
+  }
+
+  async resetearPassword(id: string): Promise<{ passwordTemporal: string }> {
+    const inquilino = await this.inquilinoModel.findById(id);
+    if (!inquilino) throw new NotFoundException('Inquilino no encontrado');
+    const user = await this.userModel.findOne({
+      dniNormalizado: inquilino.dniNormalizado,
+      role: 'inquilino',
+    });
+    if (!user) throw new NotFoundException(SIN_CUENTA);
+
+    const passwordTemporal = generarPasswordTemporal();
+    user.password = await bcrypt.hash(passwordTemporal, 10);
+    await user.save();
+    return { passwordTemporal };
+  }
 
   async crear(unidadId: string, dto: CreateInquilinoDto) {
     const unidad = await this.unidadModel.findById(unidadId);
@@ -101,12 +331,33 @@ export class InquilinosService {
 
   async actualizar(id: string, dto: UpdateInquilinoDto) {
     const inquilino = await this.vigente(id);
+    const dniAnterior = inquilino.dniNormalizado;
 
+    if (dto.sedeId !== undefined || dto.unidadId !== undefined) {
+      if (inquilino.unidad) throw new ConflictException(YA_TIENE_UNIDAD);
+      if (dto.sedeId !== undefined) {
+        await this.sedeActiva(dto.sedeId);
+        inquilino.sede = new Types.ObjectId(dto.sedeId);
+      }
+      if (dto.unidadId !== undefined) {
+        await this.unidadActivaDeSede(dto.unidadId, String(inquilino.sede));
+        inquilino.unidad = new Types.ObjectId(dto.unidadId);
+      }
+    }
     if (dto.nombre !== undefined) inquilino.nombre = dto.nombre.trim();
     if (dto.apellido !== undefined) inquilino.apellido = dto.apellido.trim();
     if (dto.dni !== undefined) {
       inquilino.dniNormalizado = checkDni(dto.dni);
       inquilino.dni = dto.dni.trim();
+    }
+    const dniCambiado = inquilino.dniNormalizado !== dniAnterior;
+    if (
+      dniCambiado &&
+      (await this.userModel.exists({
+        dniNormalizado: inquilino.dniNormalizado,
+      }))
+    ) {
+      throw new ConflictException(CUENTA_CON_ESE_DNI);
     }
     if (dto.email !== undefined) inquilino.email = normalizarEmail(dto.email);
     if (dto.email2 !== undefined) {
@@ -117,11 +368,20 @@ export class InquilinosService {
     }
     checkEmails(inquilino.email, inquilino.email2);
 
+    let guardado: typeof inquilino;
     try {
-      return await inquilino.save();
+      guardado = await inquilino.save();
     } catch (error) {
       throw conflictFrom(error);
     }
+    // The account follows its stays by DNI (SPEC 05).
+    if (dniCambiado) {
+      await this.userModel.updateOne(
+        { dniNormalizado: dniAnterior, role: 'inquilino' },
+        { $set: { dniNormalizado: inquilino.dniNormalizado } },
+      );
+    }
+    return guardado;
   }
 
   async liberar(id: string, dto: LiberarInquilinoDto) {
@@ -221,6 +481,23 @@ export class InquilinosService {
       );
     }
     return { sedesCompletadas, indiceReemplazado };
+  }
+
+  private async sedeActiva(sedeId: string) {
+    const sede = await this.sedeModel.findById(sedeId);
+    if (!sede) throw new NotFoundException(SEDE_NO_ENCONTRADA);
+    if (!sede.activa) throw new ConflictException('La sede está inactiva');
+    return sede;
+  }
+
+  private async unidadActivaDeSede(unidadId: string, sedeId: string) {
+    const unidad = await this.unidadModel.findById(unidadId);
+    if (!unidad) throw new NotFoundException(UNIDAD_NO_ENCONTRADA);
+    if (String(unidad.sede) !== String(sedeId)) {
+      throw new BadRequestException(UNIDAD_DE_OTRA_SEDE);
+    }
+    if (!unidad.activa) throw new ConflictException('La unidad está inactiva');
+    return unidad;
   }
 
   private async vigente(id: string) {
