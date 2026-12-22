@@ -12,6 +12,7 @@ import { SedesModule } from './sedes/sedes.module';
 import { AuthService } from './auth/auth.service';
 import { SedesService } from './sedes/sedes.service';
 import { InquilinosModule } from './inquilinos/inquilinos.module';
+import { InquilinosAuthModule } from './auth/inquilinos-auth.module';
 import { InquilinosService } from './inquilinos/inquilinos.service';
 import { databaseConfig } from './config/database.config';
 
@@ -33,6 +34,7 @@ import { databaseConfig } from './config/database.config';
     ComprobantesModule,
     SedesModule,
     InquilinosModule,
+    InquilinosAuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

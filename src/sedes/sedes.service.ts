@@ -89,6 +89,16 @@ export class SedesService {
     private readonly inquilinos: InquilinosService,
   ) {}
 
+  /** Public list for the tenant registration select: active sedes, only `_id` and `nombre`. */
+  async opciones(): Promise<{ _id: Types.ObjectId; nombre: string }[]> {
+    const sedes = await this.sedeModel
+      .find({ activa: true })
+      .lean<LeanSede[]>();
+    return [...sedes]
+      .sort(compareSedes)
+      .map(({ _id, nombre }) => ({ _id, nombre }));
+  }
+
   async listar(): Promise<SedeConUnidades[]> {
     const [sedes, unidades, vigentes] = await Promise.all([
       this.sedeModel.find().lean<LeanSede[]>(),

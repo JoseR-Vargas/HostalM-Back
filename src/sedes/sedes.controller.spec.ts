@@ -23,6 +23,7 @@ describe('SedesController and UnidadesController', () => {
   let token: string;
   const service = {
     listar: jest.fn(),
+    opciones: jest.fn(),
     crearSede: jest.fn(),
     actualizarSede: jest.fn(),
     crearUnidad: jest.fn(),
@@ -377,6 +378,28 @@ describe('SedesController and UnidadesController', () => {
       expect(body(conflict).message).toBe(
         'Ya existe Apartamento 2A en esta sede',
       );
+    });
+  });
+
+  describe('GET /sedes/opciones (public, SPEC 05)', () => {
+    it('answers without a token with the active sedes', async () => {
+      const opciones = [{ _id: 's1', nombre: 'Hostal Mayelewoo' }];
+      service.opciones.mockResolvedValue(opciones);
+
+      const res = await request(app.getHttpServer()).get('/sedes/opciones');
+
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Sedes obtenidas',
+        data: opciones,
+      });
+    });
+
+    it('GET /sedes still requires a token', async () => {
+      const res = await request(app.getHttpServer()).get('/sedes');
+      expect(res.status).toBe(401);
+      expect(service.listar).not.toHaveBeenCalled();
     });
   });
 });
