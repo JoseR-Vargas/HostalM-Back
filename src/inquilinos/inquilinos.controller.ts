@@ -8,6 +8,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import {
   CreateInquilinoDto,
@@ -17,7 +19,8 @@ import {
 import { InquilinosService } from './inquilinos.service';
 
 @Controller()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
 export class InquilinosController {
   constructor(private readonly inquilinosService: InquilinosService) {}
 

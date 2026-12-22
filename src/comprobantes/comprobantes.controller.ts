@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EnviarComprobanteDto } from './dto/enviar-comprobante.dto';
 import { MailService } from './mail.service';
@@ -46,7 +48,8 @@ export class ComprobantesController {
 
   @Post('enviar')
   @HttpCode(201)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
   @UseFilters(PdfTooLargeFilter)
   @UseInterceptors(
     FileInterceptor('file', {

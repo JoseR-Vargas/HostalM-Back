@@ -17,8 +17,13 @@ export class AuthService {
 
   async validateUser(email: string, password: string): Promise<any> {
     const user = await this.userModel.findOne({ email, isActive: true });
-    
-    if (user && await bcrypt.compare(password, user.password)) {
+
+    // Only admins log in here; tenants use POST /api/auth/inquilinos/login.
+    if (
+      user?.role === 'admin' &&
+      user.password &&
+      (await bcrypt.compare(password, user.password))
+    ) {
       const { password: userPassword, ...result } = user.toObject();
       return result;
     }
@@ -27,7 +32,7 @@ export class AuthService {
 
   async login(loginDto: LoginDto) {
     const user = await this.validateUser(loginDto.email, loginDto.password);
-    
+
     if (!user) {
       throw new UnauthorizedException('Credenciales incorrectas');
     }
@@ -35,10 +40,10 @@ export class AuthService {
     // Actualizar último login
     await this.userModel.findByIdAndUpdate(user._id, { lastLogin: new Date() });
 
-    const payload = { 
-      email: user.email, 
-      sub: user._id, 
-      role: user.role 
+    const payload = {
+      email: user.email,
+      sub: user._id,
+      role: user.role,
     };
 
     return {
@@ -47,8 +52,8 @@ export class AuthService {
       user: {
         id: user._id,
         email: user.email,
-        role: user.role
-      }
+        role: user.role,
+      },
     };
   }
 
@@ -57,20 +62,22 @@ export class AuthService {
     const adminPassword = this.configService.get<string>('ADMIN_PASSWORD');
 
     if (!adminEmail || !adminPassword) {
-      console.error('Variables de entorno ADMIN_EMAIL y ADMIN_PASSWORD son requeridas');
+      console.error(
+        'Variables de entorno ADMIN_EMAIL y ADMIN_PASSWORD son requeridas',
+      );
       return;
     }
 
     const existingUser = await this.userModel.findOne({ email: adminEmail });
-    
+
     if (!existingUser) {
       const hashedPassword = await bcrypt.hash(adminPassword, 10);
-      
+
       const adminUser = new this.userModel({
         email: adminEmail,
         password: hashedPassword,
         role: 'admin',
-        isActive: true
+        isActive: true,
       });
 
       await adminUser.save();

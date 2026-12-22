@@ -1,0 +1,140 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { CalculosMedidorController } from '../calculos-medidor/calculos-medidor.controller';
+import { CalculosMedidorService } from '../calculos-medidor/calculos-medidor.service';
+import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { ComprobantesController } from '../comprobantes/comprobantes.controller';
+import { MailService } from '../comprobantes/mail.service';
+import { InquilinosController } from '../inquilinos/inquilinos.controller';
+import { InquilinosService } from '../inquilinos/inquilinos.service';
+import { SedesController } from '../sedes/sedes.controller';
+import { SedesService } from '../sedes/sedes.service';
+import { UnidadesController } from '../sedes/unidades.controller';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+
+const SECRET = 'test-secret';
+const ID = '64b7f0c2a1b2c3d4e5f60718';
+
+/** Every admin endpoint that existed before SPEC 05. */
+const ADMIN_ENDPOINTS = [
+  ['get', '/sedes'],
+  ['post', '/sedes'],
+  ['patch', `/sedes/${ID}`],
+  ['post', `/sedes/${ID}/unidades`],
+  ['patch', `/unidades/${ID}`],
+  ['post', `/unidades/${ID}/inquilino`],
+  ['patch', `/inquilinos/${ID}`],
+  ['post', `/inquilinos/${ID}/liberar`],
+  ['post', '/comprobantes/enviar'],
+  ['get', '/calculos-medidor'],
+  ['get', '/calculos-medidor/habitacion/3'],
+  ['get', '/calculos-medidor/dni/123'],
+  ['get', `/calculos-medidor/${ID}`],
+  ['get', '/calculos-medidor/estadisticas/habitacion/3'],
+] as const;
+
+/** Any mocked method resolves to an empty value: these tests only look at the guards. */
+const anyService = () =>
+  new Proxy(
+    {},
+    {
+      // `then` must stay undefined, or Nest would await the mock as a promise.
+      get: (_target, prop) =>
+        prop === 'then' || typeof prop === 'symbol'
+          ? undefined
+          : jest.fn().mockResolvedValue([]),
+    },
+  );
+
+describe('Admin endpoints (roles)', () => {
+  let app: INestApplication<App>;
+  let jwt: JwtService;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          ignoreEnvFile: true,
+          load: [() => ({ JWT_SECRET: SECRET })],
+        }),
+        JwtModule.register({ secret: SECRET }),
+      ],
+      controllers: [
+        SedesController,
+        UnidadesController,
+        InquilinosController,
+        ComprobantesController,
+        CalculosMedidorController,
+      ],
+      providers: [
+        JwtAuthGuard,
+        { provide: SedesService, useValue: anyService() },
+        { provide: InquilinosService, useValue: anyService() },
+        { provide: MailService, useValue: anyService() },
+        { provide: CalculosMedidorService, useValue: anyService() },
+      ],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new AllExceptionsFilter());
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+    jwt = moduleRef.get(JwtService);
+  });
+
+  afterAll(() => app.close());
+
+  const call = (
+    method: (typeof ADMIN_ENDPOINTS)[number][0],
+    url: string,
+    role?: string,
+  ): request.Test =>
+    request(app.getHttpServer())
+      [method](url)
+      .set('Authorization', `Bearer ${jwt.sign({ sub: 'u1', role })}`);
+
+  it.each(ADMIN_ENDPOINTS)(
+    '%s %s answers 403 to a tenant token',
+    async (method, url) => {
+      const res = await call(method, url, 'inquilino');
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({
+        success: false,
+        message: 'No tenés permiso para esta acción',
+      });
+    },
+  );
+
+  it.each(ADMIN_ENDPOINTS)(
+    '%s %s answers 403 to a token without role',
+    async (method, url) => {
+      const res = await call(method, url);
+      expect(res.status).toBe(403);
+    },
+  );
+
+  it.each(ADMIN_ENDPOINTS)(
+    '%s %s lets an admin token through the guards',
+    async (method, url) => {
+      const res = await call(method, url, 'admin');
+      expect([401, 403]).not.toContain(res.status);
+    },
+  );
+
+  it('public endpoints of calculos-medidor still answer without a token', async () => {
+    const res = await request(app.getHttpServer()).get(
+      `/calculos-medidor/${ID}/foto-anterior`,
+    );
+    expect([401, 403]).not.toContain(res.status);
+  });
+});

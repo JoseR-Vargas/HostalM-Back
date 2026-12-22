@@ -63,7 +63,7 @@ describe('InquilinosController', () => {
       }),
     );
     await app.init();
-    token = moduleRef.get(JwtService).sign({ sub: 'admin' });
+    token = moduleRef.get(JwtService).sign({ sub: 'admin', role: 'admin' });
   });
 
   afterAll(() => app.close());
