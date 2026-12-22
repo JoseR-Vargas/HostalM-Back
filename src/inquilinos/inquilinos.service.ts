@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -15,7 +16,16 @@ import {
   UpdateInquilinoDto,
 } from './dto/inquilino.dto';
 import { fechaToDate, hoy } from './fechas';
-import { Inquilino, normalizarDni } from './schemas/inquilino.schema';
+import {
+  Inquilino,
+  normalizarDni,
+  UNIDAD_INDEX_FILTER,
+  UNIDAD_INDEX_NAME,
+} from './schemas/inquilino.schema';
+
+const INDICE_UNIDAD_ANTERIOR = 'unidad_1';
+/** Mongo error code when the collection does not exist yet. */
+const NAMESPACE_NOT_FOUND = 26;
 
 const ESTADIA_TERMINADA = 'La estadía ya terminó';
 const EMAILS_IGUALES = 'El segundo correo debe ser distinto del primero';
@@ -51,6 +61,8 @@ function conflictFrom(error: unknown): unknown {
 
 @Injectable()
 export class InquilinosService {
+  private readonly logger = new Logger(InquilinosService.name);
+
   constructor(
     @InjectModel(Inquilino.name)
     private readonly inquilinoModel: Model<Inquilino>,
@@ -77,6 +89,7 @@ export class InquilinosService {
         dniNormalizado: checkDni(dto.dni),
         email,
         email2,
+        sede: unidad.sede,
         unidad: unidadId,
         fechaEntrada: fechaToDate(dto.fechaEntrada ?? hoy()),
         fechaSalida: null,
@@ -146,6 +159,68 @@ export class InquilinosService {
         fechaSalida: null,
       }),
     );
+  }
+
+  /**
+   * Startup migration for SPEC 05, safe to run on every boot:
+   * - Stays created before SPEC 05 have no `sede`: it is copied from their unit.
+   * - The unit index `unidad_1` also covered pending stays (unit `null`); it is replaced by
+   *   `unidad_vigente_1`, created first so the unit stays protected.
+   */
+  async migrarSedeEIndiceDeInquilinos(): Promise<{
+    sedesCompletadas: number;
+    indiceReemplazado: boolean;
+  }> {
+    const coleccion = this.inquilinoModel.collection;
+    let sedesCompletadas = 0;
+
+    const unidadesSinSede = (await coleccion.distinct('unidad', {
+      sede: { $exists: false },
+      unidad: { $type: 'objectId' },
+    })) as Types.ObjectId[];
+    if (unidadesSinSede.length > 0) {
+      const unidades = await this.unidadModel.collection
+        .find({ _id: { $in: unidadesSinSede } }, { projection: { sede: 1 } })
+        .toArray();
+      for (const unidad of unidades) {
+        // `_bsontype` instead of instanceof: the driver and mongoose may load different bson copies.
+        if ((unidad.sede as { _bsontype?: string })?._bsontype !== 'ObjectId') {
+          continue;
+        }
+        const { modifiedCount } = await coleccion.updateMany(
+          { sede: { $exists: false }, unidad: unidad._id },
+          { $set: { sede: unidad.sede } },
+        );
+        sedesCompletadas += modifiedCount;
+      }
+    }
+
+    let nombres: string[] = [];
+    try {
+      nombres = (await coleccion.indexes()).map((index) => String(index.name));
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== NAMESPACE_NOT_FOUND)
+        throw error;
+    }
+    if (!nombres.includes(UNIDAD_INDEX_NAME)) {
+      await coleccion.createIndex(
+        { unidad: 1 },
+        {
+          name: UNIDAD_INDEX_NAME,
+          unique: true,
+          partialFilterExpression: UNIDAD_INDEX_FILTER,
+        },
+      );
+    }
+    const indiceReemplazado = nombres.includes(INDICE_UNIDAD_ANTERIOR);
+    if (indiceReemplazado) await coleccion.dropIndex(INDICE_UNIDAD_ANTERIOR);
+
+    if (sedesCompletadas > 0 || indiceReemplazado) {
+      this.logger.log(
+        `Inquilinos migrados: ${sedesCompletadas} con sede, índice de unidad ${indiceReemplazado ? 'reemplazado' : 'sin cambios'}`,
+      );
+    }
+    return { sedesCompletadas, indiceReemplazado };
   }
 
   private async vigente(id: string) {

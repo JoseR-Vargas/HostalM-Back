@@ -48,16 +48,36 @@ describe('Inquilino schema', () => {
     expect(InquilinoSchema.path('unidad').instance).toBe('ObjectId');
   });
 
-  it('allows one current tenant per unit and one current stay per DNI', () => {
-    const current = { partialFilterExpression: { fechaSalida: null } };
+  it('allows one current tenant per unit (pending stays excluded) and one current stay per DNI', () => {
     expect(InquilinoSchema.indexes()).toEqual(
       expect.arrayContaining([
-        [{ unidad: 1 }, expect.objectContaining({ unique: true, ...current })],
+        [
+          { unidad: 1 },
+          expect.objectContaining({
+            unique: true,
+            partialFilterExpression: {
+              fechaSalida: null,
+              unidad: { $type: 'objectId' },
+            },
+          }),
+        ],
         [
           { dniNormalizado: 1 },
-          expect.objectContaining({ unique: true, ...current }),
+          expect.objectContaining({
+            unique: true,
+            partialFilterExpression: { fechaSalida: null },
+          }),
         ],
       ]),
     );
+  });
+
+  it('stores the sede of every stay as a required ObjectId', () => {
+    expect(InquilinoSchema.path('sede').instance).toBe('ObjectId');
+    expect(InquilinoSchema.path('sede').isRequired).toBe(true);
+  });
+
+  it('allows a stay without unit (pending tenant)', () => {
+    expect(InquilinoSchema.path('unidad').isRequired).toBeFalsy();
   });
 });

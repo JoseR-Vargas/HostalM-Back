@@ -87,6 +87,7 @@ describe('InquilinosService', () => {
         dniNormalizado: '12345678',
         email: 'jennifer@example.com',
         email2: undefined,
+        sede: SEDE_ID,
         unidad: UNIDAD_ID,
         fechaEntrada: new Date('2026-12-20T00:00:00.000Z'),
         fechaSalida: null,
