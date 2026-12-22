@@ -9,7 +9,8 @@ export type UserDocument = User & Document;
   collection: 'users',
 })
 export class User {
-  @Prop({ required: true, unique: true, trim: true, lowercase: true })
+  /** Tenant emails are lower-cased by the services; no `lowercase` setter, so existing admins keep matching. */
+  @Prop({ required: true, unique: true })
   email: string;
 
   /** bcrypt hash; absent for Google-only tenant accounts. */

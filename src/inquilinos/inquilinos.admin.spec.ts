@@ -291,9 +291,21 @@ describe('InquilinosService (SPEC 05)', () => {
         fechaSalida: null,
       });
 
+    it('answers 409 La sede está inactiva when assigning a unit in an inactive sede (S7)', async () => {
+      const inquilino = pendiente();
+      inquilinoModel.findById.mockResolvedValue(inquilino);
+      sedeModel.findById.mockResolvedValue({ _id: SEDE, activa: false });
+      unidadActiva();
+      await expect(
+        service.actualizar('i1', { unidadId: UNIDAD.toString() }),
+      ).rejects.toThrow(new ConflictException('La sede está inactiva'));
+      expect(inquilino.save).not.toHaveBeenCalled();
+    });
+
     it('assigns a unit of its sede to a pending tenant', async () => {
       const inquilino = pendiente();
       inquilinoModel.findById.mockResolvedValue(inquilino);
+      sedeActiva();
       unidadActiva();
 
       await service.actualizar('i1', { unidadId: UNIDAD.toString() });
@@ -314,6 +326,7 @@ describe('InquilinosService (SPEC 05)', () => {
 
     it('answers 400 when the unit is not of its sede', async () => {
       inquilinoModel.findById.mockResolvedValue(pendiente());
+      sedeActiva();
       unidadActiva(OTRA_SEDE);
       await expect(
         service.actualizar('i1', { unidadId: UNIDAD.toString() }),
@@ -342,6 +355,7 @@ describe('InquilinosService (SPEC 05)', () => {
       const inquilino = pendiente();
       inquilino.save.mockRejectedValue(duplicateKeyOn('unidad'));
       inquilinoModel.findById.mockResolvedValue(inquilino);
+      sedeActiva();
       unidadActiva();
       await expect(
         service.actualizar('i1', { unidadId: UNIDAD.toString() }),

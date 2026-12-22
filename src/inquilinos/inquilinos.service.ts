@@ -340,6 +340,9 @@ export class InquilinosService {
         inquilino.sede = new Types.ObjectId(dto.sedeId);
       }
       if (dto.unidadId !== undefined) {
+        // Same rule as POST /api/unidades/:id/inquilino: no tenant goes into an inactive sede.
+        if (dto.sedeId === undefined)
+          await this.sedeActiva(String(inquilino.sede));
         await this.unidadActivaDeSede(dto.unidadId, String(inquilino.sede));
         inquilino.unidad = new Types.ObjectId(dto.unidadId);
       }
