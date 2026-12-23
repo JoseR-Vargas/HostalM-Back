@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { IsString, IsNumber, IsEmail, IsArray, IsOptional, IsDateString } from 'class-validator';
 
 export class CreateVoucherDto {
@@ -28,4 +29,11 @@ export class CreateVoucherDto {
 
   @IsDateString({}, { message: 'Timestamp debe ser una fecha válida' })
   timestamp: Date;
+
+  /** SPEC 08: set by the controller from the stay, never read from the body. */
+  @IsOptional()
+  inquilino?: Types.ObjectId;
+
+  @IsOptional()
+  unidad?: Types.ObjectId;
 }

@@ -54,7 +54,7 @@ La API quedará en: `http://localhost:3000/api`
 Rutas útiles:
 - Salud: `GET http://localhost:3000/health`
 - Login: `POST http://localhost:3000/api/auth/login`
-- Vouchers: `POST http://localhost:3000/api/vouchers` (FormData) / `GET /api/vouchers`
+- Vouchers: `POST http://localhost:3000/api/vouchers` (FormData, token de inquilino o de admin) / `GET /api/vouchers` (token de admin). Ver SPEC 08 más abajo.
 - Contadores: `POST http://localhost:3000/api/contadores` (FormData) / `GET /api/contadores`
 - Archivos subidos: `http://localhost:3000/uploads/...`
 - Enviar comprobante por email: `POST http://localhost:3000/api/comprobantes/enviar` (requiere `Authorization: Bearer <access_token>` del login)
@@ -76,6 +76,12 @@ Rutas útiles:
   - Una unidad tiene a lo sumo un inquilino vigente, y el DNI no se repite entre inquilinos vigentes. El DNI se compara sin puntos, espacios ni guiones.
   - Errores: `400` (validación, `null`, id inválido, `El segundo correo debe ser distinto del primero`, `La fecha de salida no puede ser anterior a la de entrada`), `401` sin token, `404` (`Unidad no encontrada` / `Inquilino no encontrado`), `409` (`La unidad ya tiene un inquilino`, `Ya hay un inquilino vigente con ese DNI`, `La unidad está inactiva`, `La sede está inactiva`, `La estadía ya terminó`).
 
+- Mediciones y vouchers (SPEC 08):
+  - `POST /api/calculos-medidor` y `POST /api/vouchers` (multipart) exigen un token de inquilino o de admin. Sin token responden `401`.
+  - Con un token de inquilino, la carga es para su estadía vigente, que se busca por el DNI **y** el correo de la cuenta, como el perfil. Con un token de admin, el body tiene que traer `inquilinoId`, el id de una estadía vigente.
+  - El nombre, el apellido, el DNI, el correo y la habitación (`hab` / `habitacion`) se toman de la estadía. La habitación es el identificador de su unidad, por ejemplo `4`. Lo que llegue en el body con esos nombres se ignora. Cada carga nueva guarda además `inquilino` (la estadía) y `unidad`. Los registros anteriores tienen `null` en esos dos campos.
+  - Errores: `409` `Necesitás una unidad asignada para cargar` (inquilino pendiente o sin estadía), `400` `Elegí el inquilino` / `Id inválido`, `404` `Inquilino no encontrado`, `409` `La estadía ya terminó`.
+  - Lectura solo para el admin: `GET /api/vouchers`, `/api/vouchers/dni/:dni`, `/api/vouchers/habitacion/:hab`, `/api/vouchers/:id/image/:filename`, `/api/calculos-medidor/:id/foto-anterior` y `/api/calculos-medidor/:id/foto-actual`. Sin token responden `401` y con un token de inquilino `403`. Las fotos se sirven con `Cache-Control: private`.
 - Permisos por rol (SPEC 05): todos los endpoints con token de arriba (sedes, unidades, inquilinos, comprobantes y los privados de `calculos-medidor`) exigen un token de admin. Un token de inquilino responde `403` (`No tenés permiso para esta acción`). `POST /api/auth/login` es solo para el admin: una cuenta de inquilino responde `401` (`Credenciales incorrectas`).
 - Inquilinos desde el panel del admin (SPEC 05, token de admin):
   - `GET /api/inquilinos?estado=pendiente|confirmado`: estadías vigentes con `sede` (`{ _id, nombre }` o `null`), `unidad` (`{ _id, tipo, identificador }` o `null`), `estado` y `tieneCuenta`. Sin `estado`, todas. Un **pendiente** no tiene unidad; un **confirmado** sí.

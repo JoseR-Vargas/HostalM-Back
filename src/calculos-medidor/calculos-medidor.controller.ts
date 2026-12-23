@@ -13,6 +13,8 @@ import {
   InternalServerErrorException,
   Logger,
   UseGuards,
+  Req,
+  HttpException,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { CalculosMedidorService } from './calculos-medidor.service';
@@ -22,7 +24,7 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
-import { Public } from '../auth/decorators/public.decorator';
+import { InquilinosService, UsuarioCarga } from '../inquilinos/inquilinos.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
@@ -30,13 +32,17 @@ import { Public } from '../auth/decorators/public.decorator';
 export class CalculosMedidorController {
   private readonly logger = new Logger(CalculosMedidorController.name);
   
-  constructor(private readonly calculosMedidorService: CalculosMedidorService) {}
+  constructor(
+    private readonly calculosMedidorService: CalculosMedidorService,
+    private readonly inquilinosService: InquilinosService,
+  ) {}
 
   /**
    * Crea un nuevo cálculo de medidor
    * Acepta dos archivos: fotoAnterior y fotoActual
    */
-  @Public()
+  // SPEC 08: a tenant uploads for its own stay; an admin for `inquilinoId`.
+  @Roles('admin', 'inquilino')
   @Post()
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'fotoAnterior', maxCount: 1 },
@@ -46,17 +52,17 @@ export class CalculosMedidorController {
     limits: { fileSize: 20 * 1024 * 1024 }, // 20MB por archivo (se comprimirán automáticamente)
   }))
   async create(
+    @Req() req: { user: UsuarioCarga },
     @Body() body: any,
     @UploadedFiles() files: { fotoAnterior?: any[], fotoActual?: any[] }
   ) {
     try {
+      // The identity comes from the stay; the body's nombre, apellido, dni and habitacion are ignored.
+      const estadia = await this.inquilinosService.estadiaParaCargar(req.user, body.inquilinoId);
+
       // Validar campos requeridos
       const errors: string[] = [];
       
-      if (!body.nombre || !body.nombre.trim()) errors.push('Nombre es requerido');
-      if (!body.apellido || !body.apellido.trim()) errors.push('Apellido es requerido');
-      if (!body.dni || !body.dni.trim()) errors.push('DNI es requerido');
-      if (!body.habitacion || !body.habitacion.trim()) errors.push('Habitación es requerida');
       if (!body.medicionAnterior || isNaN(parseFloat(body.medicionAnterior))) errors.push('Medición anterior es requerida');
       if (!body.medicionActual || isNaN(parseFloat(body.medicionActual))) errors.push('Medición actual es requerida');
       if (!body.consumoCalculado || isNaN(parseFloat(body.consumoCalculado))) errors.push('Consumo calculado es requerido');
@@ -77,10 +83,12 @@ export class CalculosMedidorController {
 
       // Crear el DTO
       const createCalculoMedidorDto: CreateCalculoMedidorDto = {
-        nombre: body.nombre.trim(),
-        apellido: body.apellido.trim(),
-        dni: body.dni.trim(),
-        habitacion: body.habitacion.trim(),
+        nombre: estadia.nombre,
+        apellido: estadia.apellido,
+        dni: estadia.dni,
+        habitacion: estadia.identificador,
+        inquilino: estadia.inquilino,
+        unidad: estadia.unidad,
         medicionAnterior: medicionAnterior,
         medicionActual: medicionActual,
         consumoCalculado: parseFloat(body.consumoCalculado),
@@ -106,8 +114,8 @@ export class CalculosMedidorController {
         data: calculo
       };
     } catch (error) {
-      // Si es un error de validación (BadRequestException), lo relanzamos
-      if (error instanceof BadRequestException) {
+      // Validation, stay and permission errors keep their status (400, 401, 404, 409)
+      if (error instanceof HttpException) {
         throw error;
       }
       
@@ -176,7 +184,6 @@ export class CalculosMedidorController {
   /**
    * Obtiene la foto de medición anterior
    */
-  @Public()
   @Get(':id/foto-anterior')
   async getFotoAnterior(@Param('id') id: string, @Res() res: Response) {
     const resource = await this.calculosMedidorService.getFotoAnteriorResource(id);
@@ -184,7 +191,7 @@ export class CalculosMedidorController {
       throw new NotFoundException('Foto de medición anterior no encontrada');
     }
 
-    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'public, max-age=31536000' });
+    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, max-age=31536000' });
     if (resource.type === 'gridfs') {
       resource.stream.on('error', () => res.status(404).end());
       resource.stream.pipe(res);
@@ -197,7 +204,6 @@ export class CalculosMedidorController {
   /**
    * Obtiene la foto de medición actual
    */
-  @Public()
   @Get(':id/foto-actual')
   async getFotoActual(@Param('id') id: string, @Res() res: Response) {
     const resource = await this.calculosMedidorService.getFotoActualResource(id);
@@ -205,7 +211,7 @@ export class CalculosMedidorController {
       throw new NotFoundException('Foto de medición actual no encontrada');
     }
 
-    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'public, max-age=31536000' });
+    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, max-age=31536000' });
     if (resource.type === 'gridfs') {
       resource.stream.on('error', () => res.status(404).end());
       resource.stream.pipe(res);

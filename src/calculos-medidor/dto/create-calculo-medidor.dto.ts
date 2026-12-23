@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { IsString, IsNumber, IsDateString, IsOptional, Min } from 'class-validator';
 
 export class CreateCalculoMedidorDto {
@@ -39,4 +40,11 @@ export class CreateCalculoMedidorDto {
   @IsOptional()
   @IsNumber()
   timestamp?: number;
+
+  /** SPEC 08: set by the controller from the stay, never read from the body. */
+  @IsOptional()
+  inquilino?: Types.ObjectId;
+
+  @IsOptional()
+  unidad?: Types.ObjectId;
 }
