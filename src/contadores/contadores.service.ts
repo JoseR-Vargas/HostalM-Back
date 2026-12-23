@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Contador, ContadorDocument } from './schemas/contador.schema';
 import { CreateContadorDto } from './dto/create-contador.dto';
+import { MemoryUploadedFile } from '../common/uploaded-file';
+
+/** A record as answered by the API, with `fotoMedidor` rewritten to a URL. */
+export type ContadorRespuesta = Contador & { _id: Types.ObjectId };
 
 @Injectable()
 export class ContadoresService {
@@ -16,21 +20,27 @@ export class ContadoresService {
     return createdContador.save();
   }
 
-  async createWithImage(createContadorDto: CreateContadorDto, file?: any): Promise<any> {
-    let fotoMedidorData: {
-      filename: string;
-      mimeType: string;
-      size: number;
-      data: Buffer;
-      uploadedAt: Date;
-    } | undefined = undefined;
+  async createWithImage(
+    createContadorDto: CreateContadorDto,
+    file?: MemoryUploadedFile,
+  ): Promise<ContadorRespuesta> {
+    let fotoMedidorData:
+      | {
+          filename: string;
+          mimeType: string;
+          size: number;
+          data: Buffer;
+          uploadedAt: Date;
+        }
+      | undefined = undefined;
     if (file) {
       fotoMedidorData = {
-        filename: file.originalname?.split(/\s+/).join('_') || file.originalname,
+        filename:
+          file.originalname?.split(/\s+/).join('_') || file.originalname,
         mimeType: file.mimetype,
         size: file.size,
         data: file.buffer,
-        uploadedAt: new Date()
+        uploadedAt: new Date(),
       };
     }
     const created = new this.contadorModel({
@@ -41,24 +51,35 @@ export class ContadoresService {
     return this.transformContadorWithImageUrl(created);
   }
 
-
   async findAll(): Promise<Contador[]> {
     const contadores = await this.contadorModel.find().sort({ createdAt: -1 });
-    return contadores.map(contador => this.transformContadorWithImageUrl(contador));
+    return contadores.map((contador) =>
+      this.transformContadorWithImageUrl(contador),
+    );
   }
 
   async findByHabitacion(habitacion: string): Promise<Contador[]> {
-    const contadores = await this.contadorModel.find({ habitacion }).sort({ createdAt: -1 });
-    return contadores.map(contador => this.transformContadorWithImageUrl(contador));
+    const contadores = await this.contadorModel
+      .find({ habitacion })
+      .sort({ createdAt: -1 });
+    return contadores.map((contador) =>
+      this.transformContadorWithImageUrl(contador),
+    );
   }
 
   async findByDni(dni: string): Promise<Contador[]> {
-    const contadores = await this.contadorModel.find({ dni }).sort({ createdAt: -1 });
-    return contadores.map(contador => this.transformContadorWithImageUrl(contador));
+    const contadores = await this.contadorModel
+      .find({ dni })
+      .sort({ createdAt: -1 });
+    return contadores.map((contador) =>
+      this.transformContadorWithImageUrl(contador),
+    );
   }
 
-  private transformContadorWithImageUrl(contador: any): any {
-    const transformed = contador.toObject ? contador.toObject() : contador;
+  private transformContadorWithImageUrl(
+    contador: ContadorDocument,
+  ): ContadorRespuesta {
+    const transformed = contador.toObject<ContadorRespuesta>();
     let baseUrl = (process.env.BASE_URL || '').trim();
     if (!baseUrl) baseUrl = `http://localhost:${process.env.PORT || 3000}`;
     baseUrl = baseUrl.replace(/\/$/, '');
@@ -70,23 +91,23 @@ export class ContadoresService {
 
     // Nueva versión embebida: entregar URL relativa para frontend agnóstico
     if (transformed.fotoMedidorData && transformed.fotoMedidorData.filename) {
-      transformed.fotoMedidor = `/api/contadores/${transformed._id}/foto/${encodeURIComponent(transformed.fotoMedidorData.filename)}`;
+      transformed.fotoMedidor = `/api/contadores/${String(transformed._id)}/foto/${encodeURIComponent(transformed.fotoMedidorData.filename)}`;
     }
     return transformed;
   }
 
   async getDashboardStats() {
     const totalRegistros = await this.contadorModel.countDocuments();
-    
+
     const registrosPorHabitacion = await this.contadorModel.aggregate([
       {
         $group: {
           _id: '$habitacion',
           totalRegistros: { $sum: 1 },
-          ultimaLectura: { $max: '$fechaLectura' }
-        }
+          ultimaLectura: { $max: '$fechaLectura' },
+        },
       },
-      { $sort: { totalRegistros: -1 } }
+      { $sort: { totalRegistros: -1 } },
     ]);
 
     const lecturasMensuales = await this.contadorModel.aggregate([
@@ -94,25 +115,28 @@ export class ContadoresService {
         $group: {
           _id: {
             year: { $year: '$fechaLectura' },
-            month: { $month: '$fechaLectura' }
+            month: { $month: '$fechaLectura' },
           },
-          lecturas: { $sum: 1 }
-        }
+          lecturas: { $sum: 1 },
+        },
       },
       { $sort: { '_id.year': -1, '_id.month': -1 } },
-      { $limit: 12 }
+      { $limit: 12 },
     ]);
 
     return {
       totalRegistros,
       registrosPorHabitacion,
-      lecturasMensuales
+      lecturasMensuales,
     };
   }
 
   async getContadoresLuzStats() {
-    const lecturas = await this.contadorModel.find()
-      .select('habitacion nombre apellidos numeroMedicion fechaLectura numeroMedidor')
+    const lecturas = await this.contadorModel
+      .find()
+      .select(
+        'habitacion nombre apellidos numeroMedicion fechaLectura numeroMedidor',
+      )
       .sort({ fechaLectura: -1 })
       .limit(50);
 
@@ -121,7 +145,7 @@ export class ContadoresService {
     return {
       lecturas,
       totalHabitaciones: habitacionesActivas.length,
-      ultimasLecturas: lecturas.slice(0, 10)
+      ultimasLecturas: lecturas.slice(0, 10),
     };
   }
 

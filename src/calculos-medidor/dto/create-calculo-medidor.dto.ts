@@ -1,5 +1,11 @@
 import { Types } from 'mongoose';
-import { IsString, IsNumber, IsDateString, IsOptional, Min } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsDateString,
+  IsOptional,
+  Min,
+} from 'class-validator';
 
 export class CreateCalculoMedidorDto {
   @IsString({ message: 'Nombre es requerido' })

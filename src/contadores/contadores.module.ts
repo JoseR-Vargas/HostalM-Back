@@ -8,7 +8,9 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Contador.name, schema: ContadorSchema }]),
+    MongooseModule.forFeature([
+      { name: Contador.name, schema: ContadorSchema },
+    ]),
     AuthModule,
   ],
   controllers: [ContadoresController],
