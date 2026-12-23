@@ -6,6 +6,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { isAllowedOrigin } from './common/cors-origins';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -42,18 +43,13 @@ async function bootstrap() {
     process.env.FRONTEND_URL || 'https://hostalmayelewoo.netlify.app' // URL del frontend en producción
   ].filter(Boolean);
 
-  // Netlify deploy previews / branch deploys: https://<deploy-or-branch>--hostalmayelewoo.netlify.app
-  const netlifyPreviewPattern = /^https:\/\/[a-z0-9-]+--hostalmayelewoo\.netlify\.app$/;
-
   app.enableCors({
+    // Netlify deploy previews of the frontend are allowed too (see isAllowedOrigin).
     origin:
       process.env.NODE_ENV === 'development'
         ? true
-        : (origin, callback) =>
-            callback(
-              null,
-              !origin || allowedOrigins.includes(origin) || netlifyPreviewPattern.test(origin),
-            ),
+        : (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) =>
+            callback(null, isAllowedOrigin(origin, allowedOrigins)),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With'],
