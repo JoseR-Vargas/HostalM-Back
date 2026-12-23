@@ -91,7 +91,11 @@ Rutas útiles:
   - `POST /api/inquilinos/:id/reset-password` → `200` con `{ passwordTemporal }` (10 caracteres). Se muestra una sola vez.
   - `DELETE /api/inquilinos/:id` (SPEC 06) → `200` con `message: 'Inquilino borrado'` y `data: { estadiasBorradas, cuentaBorrada }`. Recibe el id de una estadía vigente, pendiente o confirmada. Borra **definitivamente** la cuenta de inquilino con ese DNI y todas las estadías con ese DNI, vigentes o cerradas, sin importar el correo. La unidad queda disponible, y el DNI y el correo quedan libres. No se puede deshacer. La estadía vigente se borra al final: si algo falla a mitad, repetir el mismo `DELETE` termina el borrado. Responde `404` `Inquilino no encontrado` y `409` `La estadía ya terminó`.
   - Errores nuevos: `400` `La unidad no pertenece a la sede`, `404` (`Sede no encontrada` / `El inquilino no tiene cuenta`), `409` (`El inquilino ya tiene unidad` / `Ya hay una cuenta con ese DNI` / `Ya hay una cuenta con ese correo`).
-- Cuentas de inquilinos (SPEC 05, públicas salvo `me`). Responden `{ success, message, data }`, y `data` trae `{ access_token, perfil }`. El token del inquilino dura 24 h, como el del admin.
+- Cuentas de inquilinos (SPEC 05, públicas salvo `me` y `me/cargas`). Responden `{ success, message, data }`, y `data` trae `{ access_token, perfil }`. El token del inquilino dura 7 días desde el login, con contraseña o con Google (SPEC 16). El del admin dura 24 h.
+  - `GET /api/auth/inquilinos/me/cargas` (SPEC 16, token de inquilino) → `200` con `data: { mediciones, vouchers }`: las 10 cargas más recientes de cada tipo enlazadas a la estadía vigente de la cuenta, de la más nueva a la más vieja.
+    - Mediciones: `{ _id, fechaRegistro, medicionAnterior, medicionActual, consumoCalculado, montoTotal }`. Vouchers: `{ _id, timestamp, monto, ref4, estado }`. Sin fotos ni datos de identidad.
+    - Solo entran los registros con la referencia `inquilino` de la SPEC 08. Sin estadía vigente, o con una pendiente, las dos listas vienen vacías.
+    - Sin token, o con un token vencido, responde `401`. Con token de admin responde `403`, y con una cuenta borrada o inactiva `401`, como `me`.
   - `GET /api/sedes/opciones` → `200` con `[{ _id, nombre }]` de las sedes activas, la principal primero (para el select del registro).
   - `POST /api/auth/inquilinos/registro` con `{ nombre, apellido, dni, email, password, sedeId }` → `201`. La contraseña tiene entre 8 y 72 caracteres. Reglas, en orden:
     1. Si ya hay una cuenta con ese correo: `409` `Ya hay una cuenta con ese correo`.

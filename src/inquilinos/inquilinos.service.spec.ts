@@ -11,6 +11,8 @@ import { Sede } from '../sedes/schemas/sede.schema';
 import { Unidad } from '../sedes/schemas/unidad.schema';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
+import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 const duplicateKeyOn = (field: string) =>
   Object.assign(new Error('E11000 duplicate key error'), {
@@ -70,6 +72,8 @@ describe('InquilinosService', () => {
         { provide: getModelToken(Unidad.name), useValue: unidadModel },
         { provide: getModelToken(Sede.name), useValue: sedeModel },
         { provide: getModelToken(User.name), useValue: userModel },
+        { provide: getModelToken(Voucher.name), useValue: {} },
+        { provide: getModelToken(CalculoMedidor.name), useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);

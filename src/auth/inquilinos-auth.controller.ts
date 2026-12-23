@@ -19,7 +19,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { InquilinosAuthService } from './inquilinos-auth.service';
 
-/** Tenant accounts (SPEC 05). Every route is public except `me`. */
+/** Tenant accounts (SPEC 05). Every route is public except `me` and `me/cargas`. */
 @Controller('auth')
 export class InquilinosAuthController {
   constructor(
@@ -61,5 +61,13 @@ export class InquilinosAuthController {
   async me(@Req() req: { user: { sub: string } }) {
     const data = await this.inquilinosAuth.perfil(req.user.sub);
     return { success: true, message: 'Perfil obtenido', data };
+  }
+
+  @Get('inquilinos/me/cargas')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('inquilino')
+  async cargas(@Req() req: { user: { sub: string } }) {
+    const data = await this.inquilinosAuth.cargas(req.user.sub);
+    return { success: true, message: 'Cargas obtenidas', data };
   }
 }

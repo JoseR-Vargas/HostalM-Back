@@ -29,7 +29,12 @@ const REGISTRO = {
 describe('InquilinosAuthController', () => {
   let app: INestApplication<App>;
   let jwt: JwtService;
-  const auth = { registrar: jest.fn(), login: jest.fn(), perfil: jest.fn() };
+  const auth = {
+    registrar: jest.fn(),
+    login: jest.fn(),
+    perfil: jest.fn(),
+    cargas: jest.fn(),
+  };
   const google = { login: jest.fn(), registrar: jest.fn() };
   const body = (res: request.Response) =>
     res.body as { success: boolean; message: unknown; data?: unknown };
@@ -216,6 +221,69 @@ describe('InquilinosAuthController', () => {
         data: { estado: 'confirmado' },
       });
       expect(auth.perfil).toHaveBeenCalledWith('u1');
+    });
+  });
+
+  describe('GET /auth/inquilinos/me/cargas (SPEC 16)', () => {
+    const ruta = '/auth/inquilinos/me/cargas';
+
+    it('answers 401 without a token or with an expired one', async () => {
+      const vencido = jwt.sign(
+        { sub: 'u1', role: 'inquilino' },
+        { expiresIn: -10 },
+      );
+      expect((await server().get(ruta)).status).toBe(401);
+      const res = await server()
+        .get(ruta)
+        .set('Authorization', `Bearer ${vencido}`);
+      expect(res.status).toBe(401);
+      expect(auth.cargas).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to an admin token', async () => {
+      const res = await server()
+        .get(ruta)
+        .set(
+          'Authorization',
+          `Bearer ${jwt.sign({ sub: 'a1', role: 'admin' })}`,
+        );
+      expect(res.status).toBe(403);
+      expect(body(res).message).toBe('No tenés permiso para esta acción');
+      expect(auth.cargas).not.toHaveBeenCalled();
+    });
+
+    it('relays the 401 of an inactive account', async () => {
+      auth.cargas.mockRejectedValue(
+        new UnauthorizedException('Invalid or expired token'),
+      );
+      const res = await server()
+        .get(ruta)
+        .set(
+          'Authorization',
+          `Bearer ${jwt.sign({ sub: 'u1', role: 'inquilino' })}`,
+        );
+      expect(res.status).toBe(401);
+    });
+
+    it('returns both lists of the tenant in the token', async () => {
+      const data = {
+        mediciones: [{ _id: 'm1', montoTotal: 12500 }],
+        vouchers: [{ _id: 'v1', estado: 'pendiente' }],
+      };
+      auth.cargas.mockResolvedValue(data);
+      const res = await server()
+        .get(ruta)
+        .set(
+          'Authorization',
+          `Bearer ${jwt.sign({ sub: 'u1', role: 'inquilino' })}`,
+        );
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Cargas obtenidas',
+        data,
+      });
+      expect(auth.cargas).toHaveBeenCalledWith('u1');
     });
   });
 });
