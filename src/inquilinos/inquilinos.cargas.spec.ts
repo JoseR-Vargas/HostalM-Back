@@ -132,7 +132,43 @@ describe('InquilinosService.estadiaParaCargar (SPEC 08)', () => {
     });
   });
 
+  describe('tenant token with someone else’s inquilinoId', () => {
+    it('still uploads for its own stay and never reads the given one', async () => {
+      cuenta();
+      inquilinoModel.findOne.mockReturnValue(lean(estadia()));
+
+      await expect(
+        service.estadiaParaCargar(
+          { sub: CUENTA.toString(), role: 'inquilino' },
+          new Types.ObjectId().toString(),
+        ),
+      ).resolves.toEqual(CARGA);
+      expect(inquilinoModel.findById).not.toHaveBeenCalled();
+    });
+
+    it('treats any non-admin role as a tenant (an unknown account answers 401)', async () => {
+      userModel.findById.mockReturnValue(lean(null));
+
+      await expect(
+        service.estadiaParaCargar(
+          { sub: 'x', role: 'user' },
+          ESTADIA.toString(),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(inquilinoModel.findById).not.toHaveBeenCalled();
+    });
+  });
+
   describe('admin token', () => {
+    it('accepts an inquilinoId with surrounding spaces', async () => {
+      inquilinoModel.findById.mockReturnValue(lean(estadia()));
+
+      await expect(comoAdmin(` ${ESTADIA.toString()} `)).resolves.toEqual(
+        CARGA,
+      );
+      expect(inquilinoModel.findById).toHaveBeenCalledWith(ESTADIA.toString());
+    });
+
     it('returns the current confirmed stay of inquilinoId', async () => {
       inquilinoModel.findById.mockReturnValue(lean(estadia()));
 
