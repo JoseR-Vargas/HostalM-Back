@@ -1,9 +1,10 @@
 import { AppModule } from './app.module';
 import { AuthService } from './auth/auth.service';
+import { InquilinosService } from './inquilinos/inquilinos.service';
 import { SedesService } from './sedes/sedes.service';
 
 describe('AppModule.onModuleInit', () => {
-  it('creates the admin user, migrates stored units, then ensures the principal sede', async () => {
+  it('creates the admin user, migrates stored units and stays, then ensures the principal sede', async () => {
     const calls: string[] = [];
     const authService = {
       createInitialUser: jest.fn(() => {
@@ -22,8 +23,23 @@ describe('AppModule.onModuleInit', () => {
       }),
     } as unknown as SedesService;
 
-    await new AppModule(authService, sedesService).onModuleInit();
+    const inquilinosService = {
+      migrarSedeEIndiceDeInquilinos: jest.fn(() => {
+        calls.push('inquilinos');
+        return Promise.resolve({
+          sedesCompletadas: 0,
+          indiceReemplazado: false,
+        });
+      }),
+    } as unknown as InquilinosService;
 
-    expect(calls).toEqual(['admin', 'migracion', 'sede']);
+    await new AppModule(
+      authService,
+      sedesService,
+      inquilinosService,
+    ).onModuleInit();
+
+    // Stays copy their sede from units, so units are migrated first.
+    expect(calls).toEqual(['admin', 'migracion', 'inquilinos', 'sede']);
   });
 });

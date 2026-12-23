@@ -20,9 +20,12 @@ import { CreateCalculoMedidorDto } from './dto/create-calculo-medidor.dto';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { Public } from '../auth/decorators/public.decorator';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
 @Controller('calculos-medidor')
 export class CalculosMedidorController {
   private readonly logger = new Logger(CalculosMedidorController.name);

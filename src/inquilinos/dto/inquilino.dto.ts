@@ -1,6 +1,9 @@
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
+  IsIn,
+  IsMongoId,
+  IsOptional,
   IsNotEmpty,
   IsString,
   MaxLength,
@@ -103,6 +106,32 @@ export class UpdateInquilinoDto {
   @IfPresent()
   @Validate(FechaConstraint)
   fechaEntrada?: string;
+
+  /** Only while the tenant is pending (no unit). */
+  @IfPresent()
+  @IsMongoId({ message: 'La sede no es válida' })
+  sedeId?: string;
+
+  /** Only while the tenant is pending; assigning it confirms the tenant. */
+  @IfPresent()
+  @IsMongoId({ message: 'La unidad no es válida' })
+  unidadId?: string;
+}
+
+/** POST /api/inquilinos: the admin loads a tenant in a sede, with or without unit. */
+export class CreateInquilinoAdminDto extends CreateInquilinoDto {
+  @IsMongoId({ message: 'La sede no es válida' })
+  sedeId: string;
+
+  @IfPresent()
+  @IsMongoId({ message: 'La unidad no es válida' })
+  unidadId?: string;
+}
+
+export class ListarInquilinosQuery {
+  @IsOptional()
+  @IsIn(['pendiente', 'confirmado'])
+  estado?: 'pendiente' | 'confirmado';
 }
 
 export class LiberarInquilinoDto {

@@ -30,12 +30,14 @@ GMAIL_USER=hostal@gmail.com
 GMAIL_APP_PASSWORD="abcd efgh ijkl mnop"
 MAIL_FROM="Hostal Mayelewoo <hostal@gmail.com>"
 SEDE_PRINCIPAL_DIRECCION="Calle Ejemplo 123, Ciudad"
+GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 ```
 
 Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
 - `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
+- `GOOGLE_CLIENT_ID` es opcional. Habilita el login con Google de los inquilinos (ver «Login con Google» más abajo).
 - `SEDE_PRINCIPAL_DIRECCION` es opcional. Al iniciar, si no existe la sede principal, se crea «Hostal Mayelewoo» con esa dirección (o `Dirección pendiente` si la variable no está). No se vuelve a crear aunque el admin la renombre.
 - Al iniciar, las unidades guardadas con la sede como texto (creadas antes de la corrección del tipo) se convierten una sola vez a ObjectId. Si no hay ninguna, no se modifica nada.
 - `JWT_SECRET` firma el token del login y lo valida `JwtAuthGuard` (`src/auth/guards/jwt-auth.guard.ts`) en los endpoints protegidos.
@@ -73,6 +75,38 @@ Rutas útiles:
   - `POST /api/inquilinos/:id/liberar` con `{ fechaSalida? }` (por defecto, hoy) → `200`. Cierra la estadía y la unidad queda disponible.
   - Una unidad tiene a lo sumo un inquilino vigente, y el DNI no se repite entre inquilinos vigentes. El DNI se compara sin puntos, espacios ni guiones.
   - Errores: `400` (validación, `null`, id inválido, `El segundo correo debe ser distinto del primero`, `La fecha de salida no puede ser anterior a la de entrada`), `401` sin token, `404` (`Unidad no encontrada` / `Inquilino no encontrado`), `409` (`La unidad ya tiene un inquilino`, `Ya hay un inquilino vigente con ese DNI`, `La unidad está inactiva`, `La sede está inactiva`, `La estadía ya terminó`).
+
+- Permisos por rol (SPEC 05): todos los endpoints con token de arriba (sedes, unidades, inquilinos, comprobantes y los privados de `calculos-medidor`) exigen un token de admin. Un token de inquilino responde `403` (`No tenés permiso para esta acción`). `POST /api/auth/login` es solo para el admin: una cuenta de inquilino responde `401` (`Credenciales incorrectas`).
+- Inquilinos desde el panel del admin (SPEC 05, token de admin):
+  - `GET /api/inquilinos?estado=pendiente|confirmado`: estadías vigentes con `sede` (`{ _id, nombre }` o `null`), `unidad` (`{ _id, tipo, identificador }` o `null`), `estado` y `tieneCuenta`. Sin `estado`, todas. Un **pendiente** no tiene unidad; un **confirmado** sí.
+  - `POST /api/inquilinos` con `{ nombre, apellido, dni, email, email2?, sedeId, unidadId?, fechaEntrada? }` → `201`. Sin `unidadId` queda pendiente.
+  - `PATCH /api/inquilinos/:id` acepta además `{ sedeId?, unidadId? }`, solo mientras el inquilino está pendiente. Asignar la unidad lo confirma. Una cuenta está vinculada a una estadía solo si coinciden el DNI **y** el correo. Si el admin cambia el DNI o el correo, la cuenta vinculada se actualiza igual, y su correo de login pasa a ser el nuevo (`409` si otra cuenta ya lo tiene).
+  - `POST /api/inquilinos/:id/liberar` también descarta a un pendiente. En ese caso desactiva su cuenta y le quita el DNI: si alguien se registró con un DNI ajeno, pierde el acceso, y el dueño del DNI puede registrarse.
+  - `POST /api/inquilinos/:id/reset-password` → `200` con `{ passwordTemporal }` (10 caracteres). Se muestra una sola vez.
+  - Errores nuevos: `400` `La unidad no pertenece a la sede`, `404` (`Sede no encontrada` / `El inquilino no tiene cuenta`), `409` (`El inquilino ya tiene unidad` / `Ya hay una cuenta con ese DNI` / `Ya hay una cuenta con ese correo`).
+- Cuentas de inquilinos (SPEC 05, públicas salvo `me`). Responden `{ success, message, data }`, y `data` trae `{ access_token, perfil }`. El token del inquilino dura 24 h, como el del admin.
+  - `GET /api/sedes/opciones` → `200` con `[{ _id, nombre }]` de las sedes activas, la principal primero (para el select del registro).
+  - `POST /api/auth/inquilinos/registro` con `{ nombre, apellido, dni, email, password, sedeId }` → `201`. La contraseña tiene entre 8 y 72 caracteres. Reglas, en orden:
+    1. Si ya hay una cuenta con ese correo: `409` `Ya hay una cuenta con ese correo`.
+    2. Si ya hay una cuenta con ese DNI: `409` `Ya hay una cuenta con ese DNI`.
+    3. Si hay un inquilino vigente con ese DNI y el mismo correo, solo se crea la cuenta, vinculada a esa estadía.
+    4. Si hay un inquilino vigente con ese DNI y otro correo: `409` `Ya hay un inquilino con ese DNI. Contactá al hostal.`.
+    5. Si no hay ninguno, se crea la cuenta y una estadía pendiente en la sede elegida, con la fecha de hoy.
+  - `POST /api/auth/inquilinos/login` con `{ email, password }` → `200`, o `401` `Credenciales incorrectas`.
+  - `POST /api/auth/google` con `{ credential }` (el ID token de Google Identity Services) → `200`. Si ya hay cuenta, trae la sesión. Si es la primera vez, trae `{ registroToken, nombre, apellido, email }`. El `registroToken` vence a los 15 minutos. Responde `401` `No se pudo iniciar sesión con Google` si el token es inválido, si el correo no está verificado o si es el correo del admin, y `503` si falta `GOOGLE_CLIENT_ID`.
+  - `POST /api/auth/inquilinos/registro/google` con `{ registroToken, nombre, apellido, dni, sedeId }` → `201`, con las mismas reglas del registro. Con un `registroToken` vencido responde `401` `El registro con Google venció; volvé a intentarlo`.
+  - `GET /api/auth/inquilinos/me` (token de inquilino) → `200` con el `perfil`: `{ nombre, apellido, dni, email, estado, sede, unidad, fechaEntrada }`. `estado` puede ser `pendiente`, `confirmado` o `sin_estadia`, y `fechaEntrada` es `YYYY-MM-DD` o `null`.
+- Al iniciar, las estadías creadas antes de la SPEC 05 copian la `sede` de su unidad, y el índice único `unidad_1` se reemplaza por `unidad_vigente_1`, que ignora a los pendientes. Las dos cosas pasan una sola vez: en los arranques siguientes no se modifica nada.
+
+### Login con Google (opcional)
+
+Sin `GOOGLE_CLIENT_ID`, el registro con contraseña funciona igual, y `/api/auth/google` responde `503`.
+
+1. En [Google Cloud Console](https://console.cloud.google.com/), creá (o elegí) un proyecto.
+2. En **APIs y servicios → Pantalla de consentimiento de OAuth**, configurá la app como **Externa**, con el nombre «Hostal Mayelewoo» y el correo de soporte.
+3. En **APIs y servicios → Credenciales → Crear credenciales → ID de cliente de OAuth**, elegí **Aplicación web**.
+4. En **Orígenes de JavaScript autorizados**, agregá el origen del frontend en local (por ejemplo, `http://localhost:5173`) y el de producción (la URL de Netlify o Vercel, sin barra final). No hacen falta URIs de redirección: el login usa el ID token.
+5. Copiá el ID de cliente (`xxxx.apps.googleusercontent.com`). Va en `GOOGLE_CLIENT_ID` en el backend y en `VITE_GOOGLE_CLIENT_ID` en el frontend: tiene que ser el mismo valor en los dos.
 
 ## 5. Conectar con el frontend
 

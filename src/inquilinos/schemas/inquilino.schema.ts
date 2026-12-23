@@ -28,8 +28,17 @@ export class Inquilino {
 
   // No plain `index: true`: it would take the name `unidad_1` and block the partial unique index below.
   // `Schema.Types.ObjectId`: `Types.ObjectId` would make the path Mixed and store whatever arrives.
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', required: true })
-  unidad: Types.ObjectId;
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Sede',
+    required: true,
+    index: true,
+  })
+  sede: Types.ObjectId;
+
+  /** `null` while the tenant is pending (registered but without a unit yet). */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', default: null })
+  unidad: Types.ObjectId | null;
 
   @Prop({ type: Date, required: true })
   fechaEntrada: Date;
@@ -40,10 +49,23 @@ export class Inquilino {
 
 export const InquilinoSchema = SchemaFactory.createForClass(Inquilino);
 
-// One current tenant per unit, and one current stay per DNI.
+/** Name of the unit index; the previous one, `unidad_1`, also covered pending stays. */
+export const UNIDAD_INDEX_NAME = 'unidad_vigente_1';
+
+/** Partial filter of the unit index: current stays that have a unit (pending stays have `null`). */
+export const UNIDAD_INDEX_FILTER = {
+  fechaSalida: null,
+  unidad: { $type: 'objectId' },
+};
+
+// One current tenant per unit, and one current stay per DNI (pending tenants included).
 InquilinoSchema.index(
   { unidad: 1 },
-  { unique: true, partialFilterExpression: { fechaSalida: null } },
+  {
+    name: UNIDAD_INDEX_NAME,
+    unique: true,
+    partialFilterExpression: UNIDAD_INDEX_FILTER,
+  },
 );
 InquilinoSchema.index(
   { dniNormalizado: 1 },

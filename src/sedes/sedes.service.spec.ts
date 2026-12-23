@@ -56,6 +56,36 @@ describe('SedesService', () => {
     inquilinos.sedeOcupada.mockResolvedValue(false);
   });
 
+  describe('opciones', () => {
+    it('returns only _id and nombre of active sedes, the principal first', async () => {
+      const a = new Types.ObjectId();
+      const b = new Types.ObjectId();
+      const lean = jest.fn().mockResolvedValue([
+        {
+          _id: a,
+          nombre: 'Zeta',
+          principal: false,
+          direccion: 'x',
+          activa: true,
+        },
+        {
+          _id: b,
+          nombre: 'Hostal Mayelewoo',
+          principal: true,
+          direccion: 'y',
+          activa: true,
+        },
+      ]);
+      sedeModel.find.mockReturnValue({ lean });
+
+      await expect(service.opciones()).resolves.toEqual([
+        { _id: b, nombre: 'Hostal Mayelewoo' },
+        { _id: a, nombre: 'Zeta' },
+      ]);
+      expect(sedeModel.find).toHaveBeenCalledWith({ activa: true });
+    });
+  });
+
   describe('listar', () => {
     it('adds the current tenant to each unit, or null when it is free', async () => {
       const sedeId = new Types.ObjectId();

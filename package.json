@@ -32,6 +32,7 @@
     "body-parser": "^2.2.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
+    "google-auth-library": "^11.4.1",
     "mongoose": "^8.18.0",
     "nodemailer": "^10.6.8",
     "passport": "^0.7.0",

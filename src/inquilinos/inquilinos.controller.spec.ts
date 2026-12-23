@@ -31,6 +31,9 @@ describe('InquilinosController', () => {
     crear: jest.fn(),
     actualizar: jest.fn(),
     liberar: jest.fn(),
+    listar: jest.fn(),
+    crearEnSede: jest.fn(),
+    resetearPassword: jest.fn(),
   };
   const auth = () => ({ Authorization: `Bearer ${token}` });
   const body = (res: request.Response) =>
@@ -63,7 +66,7 @@ describe('InquilinosController', () => {
       }),
     );
     await app.init();
-    token = moduleRef.get(JwtService).sign({ sub: 'admin' });
+    token = moduleRef.get(JwtService).sign({ sub: 'admin', role: 'admin' });
   });
 
   afterAll(() => app.close());
@@ -75,6 +78,9 @@ describe('InquilinosController', () => {
     ['post', `/unidades/${ID}/inquilino`],
     ['patch', `/inquilinos/${ID}`],
     ['post', `/inquilinos/${ID}/liberar`],
+    ['get', '/inquilinos'],
+    ['post', '/inquilinos'],
+    ['post', `/inquilinos/${ID}/reset-password`],
   ] as const)('%s %s answers 401 without a token', async (method, url) => {
     const res = await request(app.getHttpServer())[method](url).send(DATOS);
 
@@ -296,6 +302,130 @@ describe('InquilinosController', () => {
       expect(body(res).message).toBe(
         'La fecha de salida no puede ser anterior a la de entrada',
       );
+    });
+  });
+
+  describe('SPEC 05 endpoints', () => {
+    const SEDE_ID = '64b7f0c2a1b2c3d4e5f60719';
+
+    it('GET /inquilinos lists every current tenant', async () => {
+      service.listar.mockResolvedValue([{ _id: 'i1' }]);
+      const res = await request(app.getHttpServer())
+        .get('/inquilinos')
+        .set(auth());
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Inquilinos obtenidos',
+        data: [{ _id: 'i1' }],
+      });
+      expect(service.listar).toHaveBeenCalledWith(undefined);
+    });
+
+    it('GET /inquilinos?estado=pendiente filters, an unknown state answers 400', async () => {
+      service.listar.mockResolvedValue([]);
+      await request(app.getHttpServer())
+        .get('/inquilinos?estado=pendiente')
+        .set(auth())
+        .expect(200);
+      expect(service.listar).toHaveBeenCalledWith('pendiente');
+
+      const res = await request(app.getHttpServer())
+        .get('/inquilinos?estado=otro')
+        .set(auth());
+      expect(res.status).toBe(400);
+    });
+
+    it('POST /inquilinos creates the tenant in the sede (201)', async () => {
+      service.crearEnSede.mockResolvedValue({ _id: 'i1' });
+      const res = await request(app.getHttpServer())
+        .post('/inquilinos')
+        .set(auth())
+        .send({ ...DATOS, sedeId: SEDE_ID, fechaEntrada: '2026-12-01' });
+      expect(res.status).toBe(201);
+      expect(body(res)).toMatchObject({
+        success: true,
+        message: 'Inquilino cargado',
+        data: { _id: 'i1' },
+      });
+      expect(service.crearEnSede).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sedeId: SEDE_ID,
+          fechaEntrada: '2026-12-01',
+        }),
+      );
+    });
+
+    it.each([
+      ['without sedeId', { ...DATOS }],
+      [
+        'with an invalid unidadId',
+        { ...DATOS, sedeId: SEDE_ID, unidadId: 'x' },
+      ],
+      ['with unidadId null', { ...DATOS, sedeId: SEDE_ID, unidadId: null }],
+    ])('POST /inquilinos answers 400 %s', async (_case, payload) => {
+      const res = await request(app.getHttpServer())
+        .post('/inquilinos')
+        .set(auth())
+        .send(payload);
+      expect(res.status).toBe(400);
+      expect(service.crearEnSede).not.toHaveBeenCalled();
+    });
+
+    it('PATCH /inquilinos/:id passes unidadId and rejects null', async () => {
+      service.actualizar.mockResolvedValue({ _id: ID });
+      await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}`)
+        .set(auth())
+        .send({ unidadId: SEDE_ID })
+        .expect(200);
+      expect(service.actualizar).toHaveBeenCalledWith(ID, {
+        unidadId: SEDE_ID,
+      });
+
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}`)
+        .set(auth())
+        .send({ sedeId: null });
+      expect(res.status).toBe(400);
+    });
+
+    it('PATCH answers 409 El inquilino ya tiene unidad from the service', async () => {
+      service.actualizar.mockRejectedValue(
+        new ConflictException('El inquilino ya tiene unidad'),
+      );
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}`)
+        .set(auth())
+        .send({ unidadId: SEDE_ID });
+      expect(res.status).toBe(409);
+      expect(body(res).message).toBe('El inquilino ya tiene unidad');
+    });
+
+    it('POST /inquilinos/:id/reset-password returns the temporary password (200)', async () => {
+      service.resetearPassword.mockResolvedValue({
+        passwordTemporal: 'Abc234defg',
+      });
+      const res = await request(app.getHttpServer())
+        .post(`/inquilinos/${ID}/reset-password`)
+        .set(auth());
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Contraseña reseteada',
+        data: { passwordTemporal: 'Abc234defg' },
+      });
+    });
+
+    it('reset-password answers 404 El inquilino no tiene cuenta', async () => {
+      service.resetearPassword.mockRejectedValue(
+        new NotFoundException('El inquilino no tiene cuenta'),
+      );
+      const res = await request(app.getHttpServer())
+        .post(`/inquilinos/${ID}/reset-password`)
+        .set(auth());
+      expect(res.status).toBe(404);
+      expect(body(res).message).toBe('El inquilino no tiene cuenta');
     });
   });
 });

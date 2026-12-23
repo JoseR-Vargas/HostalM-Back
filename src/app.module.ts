@@ -11,6 +11,9 @@ import { ComprobantesModule } from './comprobantes/comprobantes.module';
 import { SedesModule } from './sedes/sedes.module';
 import { AuthService } from './auth/auth.service';
 import { SedesService } from './sedes/sedes.service';
+import { InquilinosModule } from './inquilinos/inquilinos.module';
+import { InquilinosAuthModule } from './auth/inquilinos-auth.module';
+import { InquilinosService } from './inquilinos/inquilinos.service';
 import { databaseConfig } from './config/database.config';
 
 @Module({
@@ -30,6 +33,8 @@ import { databaseConfig } from './config/database.config';
     CalculosMedidorModule,
     ComprobantesModule,
     SedesModule,
+    InquilinosModule,
+    InquilinosAuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
@@ -38,6 +43,7 @@ export class AppModule implements OnModuleInit {
   constructor(
     private authService: AuthService,
     private sedesService: SedesService,
+    private inquilinosService: InquilinosService,
   ) {}
 
   async onModuleInit() {
@@ -45,6 +51,8 @@ export class AppModule implements OnModuleInit {
     await this.authService.createInitialUser();
     // Convertir a ObjectId las unidades guardadas con la sede como texto
     await this.sedesService.migrarSedeDeUnidades();
+    // Completar la sede de las estadías y reemplazar el índice de unidad (SPEC 05)
+    await this.inquilinosService.migrarSedeEIndiceDeInquilinos();
     // Crear la sede principal (Hostal Mayelewoo) si todavía no existe
     await this.sedesService.asegurarSedePrincipal();
   }
