@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import { Model, Types } from 'mongoose';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import {
+  CargasDeEstadia,
   CUENTA_CON_ESE_DNI,
   InquilinosService,
   PerfilInquilino,
@@ -25,6 +26,8 @@ const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
 const DNI_DE_OTRO_INQUILINO =
   'Ya hay un inquilino con ese DNI. Contactá al hostal.';
 const CREDENCIALES_INCORRECTAS = 'Credenciales incorrectas';
+/** Lifetime of the tenant token (SPEC 16). */
+const TOKEN_INQUILINO_EXPIRA = '7d';
 
 export interface SesionInquilino {
   access_token: string;
@@ -156,13 +159,27 @@ export class InquilinosAuthService {
     );
   }
 
-  /** Signs the tenant token (same secret and 24 h expiry as the admin) and reads the profile. */
+  /** The last meter readings and vouchers of the account's current stay (SPEC 16). */
+  async cargas(userId: string): Promise<CargasDeEstadia> {
+    const cuenta = await this.userModel.findById(userId);
+    if (!cuenta || cuenta.role !== 'inquilino' || !cuenta.isActive) {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    return this.inquilinos.cargasDeEstadia(
+      cuenta.dniNormalizado ?? '',
+      cuenta.email,
+    );
+  }
+
+  /**
+   * Signs the tenant token and reads the profile. The tenant token lasts 7 days (SPEC 16);
+   * the admin keeps the 24 h default of the JWT module.
+   */
   async sesion(cuenta: CuentaInquilino): Promise<SesionInquilino> {
-    const access_token = this.jwtService.sign({
-      sub: String(cuenta._id),
-      email: cuenta.email,
-      role: 'inquilino',
-    });
+    const access_token = this.jwtService.sign(
+      { sub: String(cuenta._id), email: cuenta.email, role: 'inquilino' },
+      { expiresIn: TOKEN_INQUILINO_EXPIRA },
+    );
     const perfil = await this.inquilinos.perfilPorDni(
       cuenta.dniNormalizado ?? '',
       cuenta.email,

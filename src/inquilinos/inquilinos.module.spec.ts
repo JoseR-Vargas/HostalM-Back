@@ -10,6 +10,8 @@ import { InquilinosController } from './inquilinos.controller';
 import { InquilinosModule } from './inquilinos.module';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino, InquilinoSchema } from './schemas/inquilino.schema';
+import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 describe('InquilinosModule', () => {
   it('resolves the controller and the service, and SedesModule can use it', async () => {
@@ -31,6 +33,10 @@ describe('InquilinosModule', () => {
       .overrideProvider(getModelToken(Unidad.name))
       .useValue({})
       .overrideProvider(getModelToken(Inquilino.name))
+      .useValue({})
+      .overrideProvider(getModelToken(Voucher.name))
+      .useValue({})
+      .overrideProvider(getModelToken(CalculoMedidor.name))
       .useValue({})
       .compile();
 

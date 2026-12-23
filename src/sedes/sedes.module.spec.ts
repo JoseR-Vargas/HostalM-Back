@@ -9,6 +9,8 @@ import { SedesController } from './sedes.controller';
 import { SedesModule } from './sedes.module';
 import { SedesService } from './sedes.service';
 import { UnidadesController } from './unidades.controller';
+import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 describe('SedesModule', () => {
   it('resolves both controllers, the service and the JWT guard dependencies', async () => {
@@ -29,6 +31,10 @@ describe('SedesModule', () => {
       .overrideProvider(getModelToken(Unidad.name))
       .useValue({})
       .overrideProvider(getModelToken(Inquilino.name))
+      .useValue({})
+      .overrideProvider(getModelToken(Voucher.name))
+      .useValue({})
+      .overrideProvider(getModelToken(CalculoMedidor.name))
       .useValue({})
       .compile();
 

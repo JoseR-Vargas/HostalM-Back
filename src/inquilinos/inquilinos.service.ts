@@ -11,10 +11,12 @@ import * as bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { User } from '../auth/schemas/user.schema';
+import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import { Sede } from '../sedes/schemas/sede.schema';
 import { TipoUnidad, Unidad } from '../sedes/schemas/unidad.schema';
+import { Voucher } from '../vouchers/schemas/voucher.schema';
 import {
   CreateInquilinoDto,
   LiberarInquilinoDto,
@@ -103,6 +105,33 @@ export interface BorradoInquilino {
 }
 
 /** The tenant's own view (GET /api/auth/inquilinos/me). */
+/** One row of the tenant's meter-reading history (SPEC 16). */
+export interface MedicionDeEstadia {
+  _id: Types.ObjectId;
+  fechaRegistro: Date;
+  medicionAnterior: number;
+  medicionActual: number;
+  consumoCalculado: number;
+  montoTotal: number;
+}
+
+/** One row of the tenant's voucher history (SPEC 16). */
+export interface VoucherDeEstadia {
+  _id: Types.ObjectId;
+  timestamp: Date;
+  monto: number;
+  ref4: string;
+  estado: string;
+}
+
+export interface CargasDeEstadia {
+  mediciones: MedicionDeEstadia[];
+  vouchers: VoucherDeEstadia[];
+}
+
+/** How many records of each kind the tenant's history shows. */
+const CARGAS_POR_LISTA = 10;
+
 export interface PerfilInquilino {
   nombre: string;
   apellido: string;
@@ -186,6 +215,9 @@ export class InquilinosService {
     @InjectModel(Unidad.name) private readonly unidadModel: Model<Unidad>,
     @InjectModel(Sede.name) private readonly sedeModel: Model<Sede>,
     @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(Voucher.name) private readonly voucherModel: Model<Voucher>,
+    @InjectModel(CalculoMedidor.name)
+    private readonly calculoModel: Model<CalculoMedidor>,
   ) {}
 
   async crearEnSede(dto: DatosEstadia) {
@@ -317,6 +349,41 @@ export class InquilinosService {
       unidad: unidadResumen(unidad),
       fechaEntrada: dateToFecha(vigente.fechaEntrada),
     };
+  }
+
+  /**
+   * The newest meter readings and vouchers linked to the current confirmed stay (SPEC 16), found
+   * like the profile (DNI and email). Only rows with the `inquilino` reference of SPEC 08; no photos.
+   */
+  async cargasDeEstadia(
+    dniNormalizado: string,
+    email: string,
+  ): Promise<CargasDeEstadia> {
+    const vacio: CargasDeEstadia = { mediciones: [], vouchers: [] };
+    // Mongoose drops empty filter keys; never search by an empty DNI.
+    if (!dniNormalizado) return vacio;
+    const vigente = await this.inquilinoModel
+      .findOne({ dniNormalizado, email, fechaSalida: null })
+      .lean<InquilinoVigente | null>();
+    if (!vigente?.unidad) return vacio;
+
+    const [mediciones, vouchers] = await Promise.all([
+      this.calculoModel
+        .find({ inquilino: vigente._id })
+        .select(
+          'fechaRegistro medicionAnterior medicionActual consumoCalculado montoTotal',
+        )
+        .sort({ fechaRegistro: -1, _id: -1 })
+        .limit(CARGAS_POR_LISTA)
+        .lean<MedicionDeEstadia[]>(),
+      this.voucherModel
+        .find({ inquilino: vigente._id })
+        .select('timestamp monto ref4 estado')
+        .sort({ timestamp: -1, _id: -1 })
+        .limit(CARGAS_POR_LISTA)
+        .lean<VoucherDeEstadia[]>(),
+    ]);
+    return { mediciones, vouchers };
   }
 
   async resetearPassword(id: string): Promise<{ passwordTemporal: string }> {

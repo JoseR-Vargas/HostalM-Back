@@ -38,6 +38,7 @@ describe('InquilinosAuthService', () => {
   };
   const inquilinos = {
     vigentePorDni: jest.fn(),
+    cargasDeEstadia: jest.fn(),
     crearEnSede: jest.fn(),
     eliminar: jest.fn(),
     perfilPorDni: jest.fn(),
@@ -92,11 +93,10 @@ describe('InquilinosAuthService', () => {
       await expect(
         bcrypt.compare('secreta123', cuenta.password as string),
       ).resolves.toBe(true);
-      expect(jwt.sign).toHaveBeenCalledWith({
-        sub: 'u1',
-        email: 'ana@x.com',
-        role: 'inquilino',
-      });
+      expect(jwt.sign).toHaveBeenCalledWith(
+        { sub: 'u1', email: 'ana@x.com', role: 'inquilino' },
+        { expiresIn: '7d' },
+      );
       expect(inquilinos.perfilPorDni).toHaveBeenCalledWith(
         '12345678',
         'ana@x.com',
@@ -235,6 +235,32 @@ describe('InquilinosAuthService', () => {
     it('answers 401 when the account no longer exists', async () => {
       userModel.findById.mockResolvedValue(null);
       await expect(service.perfil('u1')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('cargas (SPEC 16)', () => {
+    const CARGAS = { mediciones: [{ _id: 'm1' }], vouchers: [] };
+
+    it('reads the history of the account in the token', async () => {
+      userModel.findById.mockResolvedValue({
+        role: 'inquilino',
+        dniNormalizado: '1',
+        email: 'ana@x.com',
+        isActive: true,
+      });
+      inquilinos.cargasDeEstadia.mockResolvedValue(CARGAS);
+      await expect(service.cargas('u1')).resolves.toBe(CARGAS);
+      expect(inquilinos.cargasDeEstadia).toHaveBeenCalledWith('1', 'ana@x.com');
+    });
+
+    it.each([
+      ['no longer exists', null],
+      ['is inactive', { role: 'inquilino', isActive: false, email: 'a@x.com' }],
+      ['is not a tenant', { role: 'admin', isActive: true, email: 'a@x.com' }],
+    ])('answers 401 when the account %s', async (_caso, cuenta) => {
+      userModel.findById.mockResolvedValue(cuenta);
+      await expect(service.cargas('u1')).rejects.toThrow(UnauthorizedException);
+      expect(inquilinos.cargasDeEstadia).not.toHaveBeenCalled();
     });
   });
 });

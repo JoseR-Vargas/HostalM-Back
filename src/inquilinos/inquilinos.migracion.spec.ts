@@ -10,6 +10,8 @@ import {
   UNIDAD_INDEX_FILTER,
   UNIDAD_INDEX_NAME,
 } from './schemas/inquilino.schema';
+import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 const UNIDAD_A = new Types.ObjectId();
 const UNIDAD_B = new Types.ObjectId();
@@ -42,6 +44,8 @@ describe('InquilinosService.migrarSedeEIndiceDeInquilinos', () => {
         },
         { provide: getModelToken(Sede.name), useValue: {} },
         { provide: getModelToken(User.name), useValue: {} },
+        { provide: getModelToken(Voucher.name), useValue: {} },
+        { provide: getModelToken(CalculoMedidor.name), useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);
