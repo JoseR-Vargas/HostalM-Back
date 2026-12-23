@@ -60,6 +60,7 @@ describe('InquilinosService (SPEC 05)', () => {
     findOne: jest.fn(),
     exists: jest.fn(),
     deleteOne: jest.fn(),
+    deleteMany: jest.fn(),
   };
   const unidadModel = { findById: jest.fn(), find: jest.fn() };
   const sedeModel = { findById: jest.fn(), find: jest.fn() };
@@ -68,6 +69,7 @@ describe('InquilinosService (SPEC 05)', () => {
     findOne: jest.fn(),
     exists: jest.fn(),
     updateOne: jest.fn(),
+    deleteOne: jest.fn(),
   };
 
   const sedeActiva = () =>
@@ -498,6 +500,105 @@ describe('InquilinosService (SPEC 05)', () => {
       inquilinoModel.findById.mockResolvedValue(estadia(UNIDAD));
       await service.liberar('i1', {});
       expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('borrar (SPEC 06)', () => {
+    const ID = new Types.ObjectId();
+    const estadia = (fields: object = {}) =>
+      doc({
+        _id: ID,
+        dniNormalizado: '12345678',
+        email: 'a@x.com',
+        unidad: UNIDAD as Types.ObjectId | null,
+        fechaEntrada: new Date('2026-12-01T00:00:00.000Z'),
+        fechaSalida: null as Date | null,
+        ...fields,
+      });
+    const borrados = (account: number, closed: number, current = 1) => {
+      userModel.deleteOne.mockResolvedValue({ deletedCount: account });
+      inquilinoModel.deleteMany.mockResolvedValue({ deletedCount: closed });
+      inquilinoModel.deleteOne.mockResolvedValue({ deletedCount: current });
+    };
+
+    it('deletes the tenant account by DNI, then every closed stay of that DNI, then the current stay', async () => {
+      inquilinoModel.findById.mockResolvedValue(estadia({ unidad: null }));
+      borrados(1, 2);
+
+      const result = await service.borrar(ID.toString());
+
+      expect(result).toEqual({ estadiasBorradas: 3, cuentaBorrada: true });
+      expect(userModel.deleteOne).toHaveBeenCalledWith({
+        role: 'inquilino',
+        dniNormalizado: '12345678',
+      });
+      // Closed stays go by DNI only, whatever their email.
+      expect(inquilinoModel.deleteMany).toHaveBeenCalledWith({
+        dniNormalizado: '12345678',
+        _id: { $ne: ID },
+      });
+      expect(inquilinoModel.deleteOne).toHaveBeenCalledWith({ _id: ID });
+      const order = [
+        userModel.deleteOne,
+        inquilinoModel.deleteMany,
+        inquilinoModel.deleteOne,
+      ].map((fn) => fn.mock.invocationCallOrder[0]);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it('deletes a confirmed tenant without an account (its unit becomes free)', async () => {
+      inquilinoModel.findById.mockResolvedValue(estadia());
+      borrados(0, 0);
+
+      const result = await service.borrar(ID.toString());
+
+      expect(result).toEqual({ estadiasBorradas: 1, cuentaBorrada: false });
+      expect(inquilinoModel.deleteOne).toHaveBeenCalledWith({ _id: ID });
+    });
+
+    it('never targets an admin account', async () => {
+      inquilinoModel.findById.mockResolvedValue(estadia());
+      borrados(0, 0);
+
+      await service.borrar(ID.toString());
+
+      for (const [filter] of userModel.deleteOne.mock.calls as [
+        Record<string, unknown>,
+      ][]) {
+        expect(filter.role).toBe('inquilino');
+      }
+    });
+
+    it('only deletes the current stay when it has no normalized DNI', async () => {
+      inquilinoModel.findById.mockResolvedValue(
+        estadia({ dniNormalizado: '' }),
+      );
+      borrados(0, 0);
+
+      const result = await service.borrar(ID.toString());
+
+      expect(result).toEqual({ estadiasBorradas: 1, cuentaBorrada: false });
+      expect(userModel.deleteOne).not.toHaveBeenCalled();
+      expect(inquilinoModel.deleteMany).not.toHaveBeenCalled();
+      expect(inquilinoModel.deleteOne).toHaveBeenCalledWith({ _id: ID });
+    });
+
+    it('answers 404 for an unknown stay and 409 for a closed one, deleting nothing', async () => {
+      inquilinoModel.findById.mockResolvedValueOnce(null);
+      await expect(service.borrar(ID.toString())).rejects.toThrow(
+        new NotFoundException('Inquilino no encontrado'),
+      );
+
+      inquilinoModel.findById.mockResolvedValueOnce(
+        estadia({ fechaSalida: new Date('2026-12-10T00:00:00.000Z') }),
+      );
+      await expect(service.borrar(ID.toString())).rejects.toThrow(
+        new ConflictException('La estadía ya terminó'),
+      );
+
+      expect(userModel.deleteOne).not.toHaveBeenCalled();
+      expect(inquilinoModel.deleteMany).not.toHaveBeenCalled();
+      expect(inquilinoModel.deleteOne).not.toHaveBeenCalled();
     });
   });
 

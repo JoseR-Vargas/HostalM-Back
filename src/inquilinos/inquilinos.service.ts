@@ -76,6 +76,12 @@ export interface InquilinoListado {
   tieneCuenta: boolean;
 }
 
+/** Result of DELETE /api/inquilinos/:id. */
+export interface BorradoInquilino {
+  estadiasBorradas: number;
+  cuentaBorrada: boolean;
+}
+
 /** The tenant's own view (GET /api/auth/inquilinos/me). */
 export interface PerfilInquilino {
   nombre: string;
@@ -455,6 +461,36 @@ export class InquilinosService {
       );
     }
     return guardado;
+  }
+
+  /**
+   * Permanently deletes a person from a current stay: the tenant account with that DNI, every closed
+   * stay with that DNI (whatever its email) and, last, the current stay, which frees its unit.
+   * The current stay goes last so a failure halfway leaves it listed and the same call can finish.
+   */
+  async borrar(id: string): Promise<BorradoInquilino> {
+    const inquilino = await this.vigente(id);
+    const dniNormalizado = inquilino.dniNormalizado;
+    let cuentaBorrada = false;
+    let estadiasAnteriores = 0;
+    // Without a DNI, a filter by DNI would match every document: only the current stay goes.
+    if (dniNormalizado) {
+      const cuenta = await this.userModel.deleteOne({
+        role: 'inquilino',
+        dniNormalizado,
+      });
+      cuentaBorrada = cuenta.deletedCount > 0;
+      const anteriores = await this.inquilinoModel.deleteMany({
+        dniNormalizado,
+        _id: { $ne: inquilino._id },
+      });
+      estadiasAnteriores = anteriores.deletedCount;
+    }
+    const vigente = await this.inquilinoModel.deleteOne({ _id: inquilino._id });
+    return {
+      estadiasBorradas: estadiasAnteriores + vigente.deletedCount,
+      cuentaBorrada,
+    };
   }
 
   /** Current stays (one per occupied unit). */

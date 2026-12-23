@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -75,5 +76,12 @@ export class InquilinosController {
   ) {
     const data = await this.inquilinosService.liberar(id, dto);
     return { success: true, message: 'Unidad liberada', data };
+  }
+
+  @Delete('inquilinos/:id')
+  @HttpCode(200)
+  async borrar(@Param('id', ParseObjectIdPipe) id: string) {
+    const data = await this.inquilinosService.borrar(id);
+    return { success: true, message: 'Inquilino borrado', data };
   }
 }

@@ -32,6 +32,7 @@ const ADMIN_ENDPOINTS = [
   ['get', '/inquilinos'],
   ['post', '/inquilinos'],
   ['post', `/inquilinos/${ID}/reset-password`],
+  ['delete', `/inquilinos/${ID}`],
   ['post', '/comprobantes/enviar'],
   ['get', '/calculos-medidor'],
   ['get', '/calculos-medidor/habitacion/3'],
