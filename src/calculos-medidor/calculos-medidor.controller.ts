@@ -191,7 +191,7 @@ export class CalculosMedidorController {
       throw new NotFoundException('Foto de medición anterior no encontrada');
     }
 
-    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, max-age=31536000' });
+    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, no-store' });
     if (resource.type === 'gridfs') {
       resource.stream.on('error', () => res.status(404).end());
       resource.stream.pipe(res);
@@ -211,7 +211,7 @@ export class CalculosMedidorController {
       throw new NotFoundException('Foto de medición actual no encontrada');
     }
 
-    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, max-age=31536000' });
+    res.set({ 'Content-Type': resource.mimeType, 'Cache-Control': 'private, no-store' });
     if (resource.type === 'gridfs') {
       resource.stream.on('error', () => res.status(404).end());
       resource.stream.pipe(res);

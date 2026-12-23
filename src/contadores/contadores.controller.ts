@@ -1,10 +1,16 @@
-import { Controller, Get, Post, Body, ValidationPipe, Param, Query, UseInterceptors, UploadedFile, BadRequestException, Res, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Post, Body, ValidationPipe, Param, Query, UseInterceptors, UploadedFile, BadRequestException, Res, NotFoundException, UseGuards } from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ContadoresService } from './contadores.service';
 import { CreateContadorDto } from './dto/create-contador.dto';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 
+// Legacy module with no frontend page left: every route is for the admin only.
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
 @Controller('contadores')
 export class ContadoresController {
   constructor(private readonly contadoresService: ContadoresService) {}
@@ -110,6 +116,7 @@ export class ContadoresController {
       throw new NotFoundException('Foto no encontrada');
     }
     res.setHeader('Content-Type', contador.fotoMedidorData.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Length', contador.fotoMedidorData.size?.toString() || '0');
     res.send(contador.fotoMedidorData.data);
   }

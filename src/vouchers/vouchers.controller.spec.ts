@@ -127,6 +127,22 @@ describe('VouchersController (SPEC 08)', () => {
     },
   );
 
+  it('an admin gets a voucher image, never stored by any cache', async () => {
+    vouchers.findImage.mockResolvedValue({
+      type: 'buffer',
+      mimeType: 'image/jpeg',
+      size: 4,
+      data: Buffer.from('jpeg'),
+    });
+
+    const res = await request(app.getHttpServer())
+      .get('/vouchers/v1/image/foto.jpg')
+      .set('Authorization', admin);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+  });
+
   it('GET /vouchers still lists for an admin', async () => {
     vouchers.findAll.mockResolvedValue([{ _id: 'v1' }]);
 

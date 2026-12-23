@@ -78,7 +78,7 @@ export class VouchersController {
 
       res.setHeader('Content-Type', file.mimeType);
       res.setHeader('Content-Length', file.size.toString());
-      res.setHeader('Cache-Control', 'private, max-age=31536000'); // Admin only: browser cache, never shared caches
+      res.setHeader('Cache-Control', 'private, no-store'); // Admin only: no cache keeps it after logout
 
       // Si es GridFS, hacer pipe del stream
       if (file.type === 'gridfs') {

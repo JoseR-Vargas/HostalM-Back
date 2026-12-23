@@ -27,17 +27,8 @@ async function bootstrap() {
     mkdirSync(join(uploadsPath, 'contadores'), { recursive: true });
   }
 
-  // Configurar archivos estáticos para las imágenes (usar process.cwd para evitar problemas en dist)
-  app.useStaticAssets(uploadsPath, {
-    prefix: '/uploads/',
-    setHeaders: (res, path, stat) => {
-      res.set('Access-Control-Allow-Origin', '*');
-      res.set('Cross-Origin-Resource-Policy', 'cross-origin');
-      res.set('Access-Control-Allow-Methods', 'GET');
-      res.set('Cache-Control', 'public, max-age=3600');
-    }
-  });
-  
+  // The legacy files are served by UploadsController (admin only), not as a public static folder.
+
   // Configurar CORS de forma segura para producción
   const allowedOrigins = [
     'http://localhost:3000',
