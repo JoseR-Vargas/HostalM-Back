@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcryptjs';
@@ -11,6 +12,7 @@ import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { User } from '../auth/schemas/user.schema';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
+import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import { Sede } from '../sedes/schemas/sede.schema';
 import { TipoUnidad, Unidad } from '../sedes/schemas/unidad.schema';
 import {
@@ -39,6 +41,7 @@ const YA_TIENE_UNIDAD = 'El inquilino ya tiene unidad';
 export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
 const SIN_CUENTA = 'El inquilino no tiene cuenta';
 const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
+const SIN_UNIDAD_PARA_CARGAR = 'Necesitás una unidad asignada para cargar';
 
 /** Temporary passwords: no look-alike characters (0/O, 1/l/I). */
 const PASSWORD_ALFABETO =
@@ -74,6 +77,23 @@ export interface InquilinoListado {
   unidad: UnidadResumen | null;
   estado: EstadoInquilino;
   tieneCuenta: boolean;
+}
+
+/** Who uploads a meter reading or a voucher: the JWT payload. */
+export interface UsuarioCarga {
+  sub: string;
+  role?: string;
+}
+
+/** The stay an upload belongs to (SPEC 08): references plus the identity texts it stores. */
+export interface EstadiaCarga {
+  inquilino: Types.ObjectId;
+  unidad: Types.ObjectId;
+  nombre: string;
+  apellido: string;
+  dni: string;
+  email: string;
+  identificador: string;
 }
 
 /** Result of DELETE /api/inquilinos/:id. */
@@ -461,6 +481,80 @@ export class InquilinosService {
       );
     }
     return guardado;
+  }
+
+  /**
+   * The current confirmed stay a meter reading or a voucher is uploaded for (SPEC 08).
+   * A tenant uploads for its own stay, found like the profile (DNI and email of the account);
+   * an admin names the stay with `inquilinoId`. The identity texts come from the stay, never the body.
+   */
+  async estadiaParaCargar(
+    usuario: UsuarioCarga,
+    inquilinoId?: unknown,
+  ): Promise<EstadiaCarga> {
+    const estadia =
+      usuario.role === 'admin'
+        ? await this.estadiaDelAdmin(inquilinoId)
+        : await this.estadiaDeLaCuenta(usuario.sub);
+    if (!estadia?.unidad) throw new ConflictException(SIN_UNIDAD_PARA_CARGAR);
+    const unidad = await this.unidadModel
+      .findById(estadia.unidad)
+      .lean<LeanUnidad | null>();
+    if (!unidad) throw new ConflictException(SIN_UNIDAD_PARA_CARGAR);
+    return {
+      inquilino: estadia._id,
+      unidad: unidad._id,
+      nombre: estadia.nombre,
+      apellido: estadia.apellido,
+      dni: estadia.dni,
+      email: estadia.email,
+      identificador: unidad.identificador,
+    };
+  }
+
+  private async estadiaDelAdmin(
+    inquilinoId: unknown,
+  ): Promise<InquilinoVigente | null> {
+    if (inquilinoId === undefined || inquilinoId === null) {
+      throw new BadRequestException('Elegí el inquilino');
+    }
+    if (typeof inquilinoId === 'string' && !inquilinoId.trim()) {
+      throw new BadRequestException('Elegí el inquilino');
+    }
+    // Same check as ParseObjectIdPipe: only 24-character hex ids.
+    if (typeof inquilinoId !== 'string') {
+      throw new BadRequestException('Id inválido');
+    }
+    new ParseObjectIdPipe().transform(inquilinoId.trim());
+    const estadia = await this.inquilinoModel
+      .findById(inquilinoId.trim())
+      .lean<InquilinoVigente | null>();
+    if (!estadia) throw new NotFoundException('Inquilino no encontrado');
+    if (estadia.fechaSalida) throw new ConflictException(ESTADIA_TERMINADA);
+    return estadia;
+  }
+
+  private async estadiaDeLaCuenta(
+    cuentaId: string,
+  ): Promise<InquilinoVigente | null> {
+    const cuenta = await this.userModel.findById(cuentaId).lean<{
+      role?: string;
+      isActive?: boolean;
+      dniNormalizado?: string;
+      email: string;
+    } | null>();
+    if (!cuenta || cuenta.role !== 'inquilino' || !cuenta.isActive) {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    // Without a DNI there is no stay to find; never search by an empty filter.
+    if (!cuenta.dniNormalizado) return null;
+    return this.inquilinoModel
+      .findOne({
+        dniNormalizado: cuenta.dniNormalizado,
+        email: cuenta.email,
+        fechaSalida: null,
+      })
+      .lean<InquilinoVigente | null>();
   }
 
   /**

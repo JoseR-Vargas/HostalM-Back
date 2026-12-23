@@ -1,17 +1,28 @@
-import { Controller, Get, Post, Body, ValidationPipe, Param, UseInterceptors, UploadedFiles, Res, NotFoundException, InternalServerErrorException, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Body, ValidationPipe, Param, UseInterceptors, UploadedFiles, Res, NotFoundException, InternalServerErrorException, Logger, Req, UseGuards } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { VouchersService } from './vouchers.service';
 import { CreateVoucherDto } from './dto/create-voucher.dto';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { InquilinosService, UsuarioCarga } from '../inquilinos/inquilinos.service';
 
+// SPEC 08: reading is for the admin only; uploads need a tenant or an admin token.
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
 @Controller('vouchers')
 export class VouchersController {
   private readonly logger = new Logger(VouchersController.name);
   
-  constructor(private readonly vouchersService: VouchersService) {}
+  constructor(
+    private readonly vouchersService: VouchersService,
+    private readonly inquilinosService: InquilinosService,
+  ) {}
 
   @Post()
+  @Roles('admin', 'inquilino')
   @UseInterceptors(FilesInterceptor('files', 10, {
     storage: memoryStorage(),
     limits: { 
@@ -20,20 +31,26 @@ export class VouchersController {
     },
   }))
   async create(
+    @Req() req: { user: UsuarioCarga },
     @Body() body: any,
     @UploadedFiles() files: any[]
   ) {
+    // The identity comes from the stay (a tenant's own, or `inquilinoId` for an admin); the body's is ignored.
+    const estadia = await this.inquilinosService.estadiaParaCargar(req.user, body.inquilinoId);
+
     // Convertir monto string a número
     const monto = parseFloat(body.monto?.toString().replace(',', '.') || '0');
     
     // Preparar datos para el DTO
     const createVoucherDto: CreateVoucherDto = {
-      nombre: body.nombre,
-      apellido: body.apellido,
-      dni: body.dni,
-      email: body.email,
+      nombre: estadia.nombre,
+      apellido: estadia.apellido,
+      dni: estadia.dni,
+      email: estadia.email,
       ref4: body.ref4,
-      hab: body.hab,
+      hab: estadia.identificador,
+      inquilino: estadia.inquilino,
+      unidad: estadia.unidad,
       monto: monto,
       timestamp: new Date(body.timestamp || new Date()),
       fotos: [] // deprecated para almacenamiento en DB
@@ -61,7 +78,7 @@ export class VouchersController {
 
       res.setHeader('Content-Type', file.mimeType);
       res.setHeader('Content-Length', file.size.toString());
-      res.setHeader('Cache-Control', 'public, max-age=31536000'); // Cache por 1 año
+      res.setHeader('Cache-Control', 'private, max-age=31536000'); // Admin only: browser cache, never shared caches
 
       // Si es GridFS, hacer pipe del stream
       if (file.type === 'gridfs') {

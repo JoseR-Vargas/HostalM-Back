@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type VoucherDocument = Voucher & Document;
 
@@ -63,6 +63,14 @@ export class Voucher {
   // GridFS file IDs - Almacena las imágenes en GridFS en lugar del documento
   @Prop({ type: [Types.ObjectId], ref: 'vouchers.files', default: [] })
   fotoFileIds?: Types.ObjectId[];
+
+  // SPEC 08: the stay and unit of the upload; null on records made before. `Schema.Types.ObjectId`:
+  // `Types.ObjectId` would make the path Mixed.
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Inquilino', default: null, index: true })
+  inquilino: Types.ObjectId | null;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', default: null, index: true })
+  unidad: Types.ObjectId | null;
 }
 
 export const VoucherSchema = SchemaFactory.createForClass(Voucher);

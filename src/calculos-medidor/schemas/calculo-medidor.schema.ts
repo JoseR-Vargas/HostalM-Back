@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type CalculoMedidorDocument = CalculoMedidor & Document;
 
@@ -86,6 +86,14 @@ export class CalculoMedidor {
 
   @Prop({ type: Number })
   timestamp?: number;
+
+  // SPEC 08: the stay and unit of the upload; null on records made before. `Schema.Types.ObjectId`:
+  // `Types.ObjectId` would make the path Mixed.
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Inquilino', default: null, index: true })
+  inquilino: Types.ObjectId | null;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', default: null, index: true })
+  unidad: Types.ObjectId | null;
 }
 
 export const CalculoMedidorSchema = SchemaFactory.createForClass(CalculoMedidor);

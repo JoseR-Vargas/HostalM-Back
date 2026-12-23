@@ -14,6 +14,8 @@ import { InquilinosService } from '../inquilinos/inquilinos.service';
 import { SedesController } from '../sedes/sedes.controller';
 import { SedesService } from '../sedes/sedes.service';
 import { UnidadesController } from '../sedes/unidades.controller';
+import { VouchersController } from '../vouchers/vouchers.controller';
+import { VouchersService } from '../vouchers/vouchers.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 const SECRET = 'test-secret';
@@ -39,7 +41,16 @@ const ADMIN_ENDPOINTS = [
   ['get', '/calculos-medidor/dni/123'],
   ['get', `/calculos-medidor/${ID}`],
   ['get', '/calculos-medidor/estadisticas/habitacion/3'],
+  ['get', `/calculos-medidor/${ID}/foto-anterior`],
+  ['get', `/calculos-medidor/${ID}/foto-actual`],
+  ['get', '/vouchers'],
+  ['get', '/vouchers/dni/123'],
+  ['get', '/vouchers/habitacion/3'],
+  ['get', `/vouchers/${ID}/image/foto.jpg`],
 ] as const;
+
+/** Uploads (SPEC 08): a tenant or an admin, never anonymous. */
+const UPLOAD_ENDPOINTS = ['/calculos-medidor', '/vouchers'] as const;
 
 /** Any mocked method resolves to an empty value: these tests only look at the guards. */
 const anyService = () =>
@@ -73,6 +84,7 @@ describe('Admin endpoints (roles)', () => {
         InquilinosController,
         ComprobantesController,
         CalculosMedidorController,
+        VouchersController,
       ],
       providers: [
         JwtAuthGuard,
@@ -80,6 +92,7 @@ describe('Admin endpoints (roles)', () => {
         { provide: InquilinosService, useValue: anyService() },
         { provide: MailService, useValue: anyService() },
         { provide: CalculosMedidorService, useValue: anyService() },
+        { provide: VouchersService, useValue: anyService() },
       ],
     }).compile();
 
@@ -135,10 +148,29 @@ describe('Admin endpoints (roles)', () => {
     },
   );
 
-  it('public endpoints of calculos-medidor still answer without a token', async () => {
-    const res = await request(app.getHttpServer()).get(
-      `/calculos-medidor/${ID}/foto-anterior`,
-    );
-    expect([401, 403]).not.toContain(res.status);
-  });
+  it.each(UPLOAD_ENDPOINTS)(
+    'POST %s answers 401 without a token',
+    async (url) => {
+      const res = await request(app.getHttpServer()).post(url);
+      expect(res.status).toBe(401);
+    },
+  );
+
+  it.each(UPLOAD_ENDPOINTS)(
+    'POST %s lets tenant and admin tokens through the guards',
+    async (url) => {
+      for (const role of ['inquilino', 'admin']) {
+        const res = await call('post', url, role);
+        expect([401, 403]).not.toContain(res.status);
+      }
+    },
+  );
+
+  it.each(UPLOAD_ENDPOINTS)(
+    'POST %s answers 403 to a token without role',
+    async (url) => {
+      const res = await call('post', url);
+      expect(res.status).toBe(403);
+    },
+  );
 });
