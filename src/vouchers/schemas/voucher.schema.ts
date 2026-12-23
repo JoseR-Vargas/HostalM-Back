@@ -3,9 +3,9 @@ import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type VoucherDocument = Voucher & Document;
 
-@Schema({ 
+@Schema({
   timestamps: true,
-  collection: 'vouchers'
+  collection: 'vouchers',
 })
 export class Voucher {
   @Prop({ required: true })
@@ -47,10 +47,10 @@ export class Voucher {
         mimeType: { type: String, required: true },
         size: { type: Number, required: true },
         data: { type: Buffer },
-        uploadedAt: { type: Date, default: Date.now }
-      }
+        uploadedAt: { type: Date, default: Date.now },
+      },
     ],
-    default: []
+    default: [],
   })
   imagenes?: Array<{
     filename: string;
@@ -66,10 +66,20 @@ export class Voucher {
 
   // SPEC 08: the stay and unit of the upload; null on records made before. `Schema.Types.ObjectId`:
   // `Types.ObjectId` would make the path Mixed.
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Inquilino', default: null, index: true })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Inquilino',
+    default: null,
+    index: true,
+  })
   inquilino: Types.ObjectId | null;
 
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', default: null, index: true })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Unidad',
+    default: null,
+    index: true,
+  })
   unidad: Types.ObjectId | null;
 }
 

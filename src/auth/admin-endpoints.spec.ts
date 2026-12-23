@@ -7,6 +7,8 @@ import { App } from 'supertest/types';
 import { CalculosMedidorController } from '../calculos-medidor/calculos-medidor.controller';
 import { CalculosMedidorService } from '../calculos-medidor/calculos-medidor.service';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { ContadoresController } from '../contadores/contadores.controller';
+import { ContadoresService } from '../contadores/contadores.service';
 import { ComprobantesController } from '../comprobantes/comprobantes.controller';
 import { MailService } from '../comprobantes/mail.service';
 import { InquilinosController } from '../inquilinos/inquilinos.controller';
@@ -14,12 +16,26 @@ import { InquilinosService } from '../inquilinos/inquilinos.service';
 import { SedesController } from '../sedes/sedes.controller';
 import { SedesService } from '../sedes/sedes.service';
 import { UnidadesController } from '../sedes/unidades.controller';
+import { UploadsController } from '../uploads/uploads.controller';
 import { VouchersController } from '../vouchers/vouchers.controller';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 const SECRET = 'test-secret';
 const ID = '64b7f0c2a1b2c3d4e5f60718';
+
+/** The legacy contadores module and the legacy files under /uploads: admin only, never anonymous. */
+const LEGACY_ENDPOINTS = [
+  ['post', '/contadores'],
+  ['get', '/contadores'],
+  ['get', '/contadores/habitacion/3'],
+  ['get', '/contadores/dni/123'],
+  ['get', '/contadores/dashboard/stats'],
+  ['get', '/contadores/luz/stats'],
+  ['get', `/contadores/${ID}/foto/foto.jpg`],
+  ['get', '/uploads/vouchers/foto.jpeg'],
+  ['get', '/uploads/contadores/foto.jpeg'],
+] as const;
 
 /** Every admin endpoint, including the SPEC 05 tenant management ones. */
 const ADMIN_ENDPOINTS = [
@@ -47,6 +63,7 @@ const ADMIN_ENDPOINTS = [
   ['get', '/vouchers/dni/123'],
   ['get', '/vouchers/habitacion/3'],
   ['get', `/vouchers/${ID}/image/foto.jpg`],
+  ...LEGACY_ENDPOINTS,
 ] as const;
 
 /** Uploads (SPEC 08): a tenant or an admin, never anonymous. */
@@ -85,6 +102,8 @@ describe('Admin endpoints (roles)', () => {
         ComprobantesController,
         CalculosMedidorController,
         VouchersController,
+        ContadoresController,
+        UploadsController,
       ],
       providers: [
         JwtAuthGuard,
@@ -93,6 +112,7 @@ describe('Admin endpoints (roles)', () => {
         { provide: MailService, useValue: anyService() },
         { provide: CalculosMedidorService, useValue: anyService() },
         { provide: VouchersService, useValue: anyService() },
+        { provide: ContadoresService, useValue: anyService() },
       ],
     }).compile();
 
@@ -145,6 +165,14 @@ describe('Admin endpoints (roles)', () => {
     async (method, url) => {
       const res = await call(method, url, 'admin');
       expect([401, 403]).not.toContain(res.status);
+    },
+  );
+
+  it.each(LEGACY_ENDPOINTS)(
+    '%s %s answers 401 without a token',
+    async (method, url) => {
+      const res = await request(app.getHttpServer())[method](url);
+      expect(res.status).toBe(401);
     },
   );
 

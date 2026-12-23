@@ -151,7 +151,7 @@ describe('CalculosMedidorController (SPEC 08)', () => {
     expect(calculos.getFotoActualResource).not.toHaveBeenCalled();
   });
 
-  it('an admin gets the photo, not cacheable by shared caches', async () => {
+  it('an admin gets the photo, never stored by any cache', async () => {
     calculos.getFotoActualResource.mockResolvedValue({
       type: 'buffer',
       mimeType: 'image/jpeg',
@@ -163,6 +163,6 @@ describe('CalculosMedidorController (SPEC 08)', () => {
       .set('Authorization', admin);
 
     expect(res.status).toBe(200);
-    expect(res.headers['cache-control']).toMatch(/^private/);
+    expect(res.headers['cache-control']).toBe('private, no-store');
   });
 });

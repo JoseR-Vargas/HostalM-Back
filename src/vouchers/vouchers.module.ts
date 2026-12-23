@@ -16,6 +16,6 @@ import { InquilinosModule } from '../inquilinos/inquilinos.module';
   ],
   controllers: [VouchersController],
   providers: [VouchersService, JwtAuthGuard],
-  exports: [VouchersService]
+  exports: [VouchersService],
 })
 export class VouchersModule {}

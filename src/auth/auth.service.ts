@@ -3,9 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcryptjs';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { LoginDto } from './dto/login.dto';
 import { User, UserDocument } from './schemas/user.schema';
+
+/** An active admin account without its password hash. */
+type UsuarioValidado = Omit<User, 'password'> & { _id: Types.ObjectId };
 
 @Injectable()
 export class AuthService {
@@ -15,7 +18,10 @@ export class AuthService {
     private configService: ConfigService,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<any> {
+  async validateUser(
+    email: string,
+    password: string,
+  ): Promise<UsuarioValidado | null> {
     const user = await this.userModel.findOne({ email, isActive: true });
 
     // Only admins log in here; tenants use POST /api/auth/inquilinos/login.
@@ -24,7 +30,8 @@ export class AuthService {
       user.password &&
       (await bcrypt.compare(password, user.password))
     ) {
-      const { password: userPassword, ...result } = user.toObject();
+      const result = user.toObject<User & { _id: Types.ObjectId }>();
+      delete result.password;
       return result;
     }
     return null;

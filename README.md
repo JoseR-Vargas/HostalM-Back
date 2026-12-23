@@ -36,7 +36,7 @@ GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
-- `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
+- `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`). En producción también se aceptan los deploy previews de Netlify del frontend (`https://<deploy-o-rama>--hostalmayelewoo.netlify.app`, ver `src/common/cors-origins.ts`).
 - `GOOGLE_CLIENT_ID` es opcional. Habilita el login con Google de los inquilinos (ver «Login con Google» más abajo).
 - `SEDE_PRINCIPAL_DIRECCION` es opcional. Al iniciar, si no existe la sede principal, se crea «Hostal Mayelewoo» con esa dirección (o `Dirección pendiente` si la variable no está). No se vuelve a crear aunque el admin la renombre.
 - Al iniciar, las unidades guardadas con la sede como texto (creadas antes de la corrección del tipo) se convierten una sola vez a ObjectId. Si no hay ninguna, no se modifica nada.
@@ -55,8 +55,8 @@ Rutas útiles:
 - Salud: `GET http://localhost:3000/health`
 - Login: `POST http://localhost:3000/api/auth/login`
 - Vouchers: `POST http://localhost:3000/api/vouchers` (FormData, token de inquilino o de admin) / `GET /api/vouchers` (token de admin). Ver SPEC 08 más abajo.
-- Contadores: `POST http://localhost:3000/api/contadores` (FormData) / `GET /api/contadores`
-- Archivos subidos: `http://localhost:3000/uploads/...`
+- Contadores (módulo viejo, sin página en el front): `POST /api/contadores` (FormData) / `GET /api/contadores`. Todas sus rutas exigen token de admin: sin token `401`, con token de inquilino `403`.
+- Archivos viejos en disco: `GET http://localhost:3000/uploads/vouchers/:archivo` y `/uploads/contadores/:archivo`. Solo con token de admin (sin token `401`, inquilino `403`); cualquier otra carpeta, un nombre con `/`, `..` o que empiece con punto, o un archivo que no existe responden `404`.
 - Enviar comprobante por email: `POST http://localhost:3000/api/comprobantes/enviar` (requiere `Authorization: Bearer <access_token>` del login)
   - `multipart/form-data` con `file` (PDF, máximo 5 MB), `tipo` (`pago` o `servicios`), `destinatarios` (1 o 2 emails; repetir el campo para el segundo), `cliente` y `periodo`.
   - Respuestas: `201` enviado (`data.id` es el `messageId` del correo), `400` validación, `401` sin token o token inválido, `502` Gmail rechazó el envío o falló la conexión (`No se pudo enviar el correo`), `503` email no configurado.
@@ -81,7 +81,7 @@ Rutas útiles:
   - Con un token de inquilino, la carga es para su estadía vigente, que se busca por el DNI **y** el correo de la cuenta, como el perfil. Con un token de admin, el body tiene que traer `inquilinoId`, el id de una estadía vigente.
   - El nombre, el apellido, el DNI, el correo y la habitación (`hab` / `habitacion`) se toman de la estadía. La habitación es el identificador de su unidad, por ejemplo `4`. Lo que llegue en el body con esos nombres se ignora. Cada carga nueva guarda además `inquilino` (la estadía) y `unidad`. Los registros anteriores tienen `null` en esos dos campos.
   - Errores: `409` `Necesitás una unidad asignada para cargar` (inquilino pendiente o sin estadía), `400` `Elegí el inquilino` / `Id inválido`, `404` `Inquilino no encontrado`, `409` `La estadía ya terminó`.
-  - Lectura solo para el admin: `GET /api/vouchers`, `/api/vouchers/dni/:dni`, `/api/vouchers/habitacion/:hab`, `/api/vouchers/:id/image/:filename`, `/api/calculos-medidor/:id/foto-anterior` y `/api/calculos-medidor/:id/foto-actual`. Sin token responden `401` y con un token de inquilino `403`. Las fotos se sirven con `Cache-Control: private`.
+  - Lectura solo para el admin: `GET /api/vouchers`, `/api/vouchers/dni/:dni`, `/api/vouchers/habitacion/:hab`, `/api/vouchers/:id/image/:filename`, `/api/calculos-medidor/:id/foto-anterior` y `/api/calculos-medidor/:id/foto-actual`. Sin token responden `401` y con un token de inquilino `403`. Las fotos se sirven con `Cache-Control: private, no-store`, así ningún caché las guarda después de cerrar sesión.
 - Permisos por rol (SPEC 05): todos los endpoints con token de arriba (sedes, unidades, inquilinos, comprobantes y los privados de `calculos-medidor`) exigen un token de admin. Un token de inquilino responde `403` (`No tenés permiso para esta acción`). `POST /api/auth/login` es solo para el admin: una cuenta de inquilino responde `401` (`Credenciales incorrectas`).
 - Inquilinos desde el panel del admin (SPEC 05, token de admin):
   - `GET /api/inquilinos?estado=pendiente|confirmado`: estadías vigentes con `sede` (`{ _id, nombre }` o `null`), `unidad` (`{ _id, tipo, identificador }` o `null`), `estado` y `tieneCuenta`. Sin `estado`, todas. Un **pendiente** no tiene unidad; un **confirmado** sí.
@@ -154,7 +154,7 @@ Al primer arranque se crea el usuario admin definido en `.env` si no existe.
 
 - Vouchers: campo `files` (múltiples) → carpeta `uploads/vouchers`
 - Contadores: campo `fotoMedidor` (uno) → carpeta `uploads/contadores`
-- Acceso público vía `http://localhost:3000/uploads/...`
+- Acceso solo para el admin vía `http://localhost:3000/uploads/vouchers/...` y `/uploads/contadores/...` (ya no es una carpeta pública).
 
 ## 8. Producción (Render / Docker)
 
@@ -192,7 +192,7 @@ src/
 	auth/ (login JWT y creación admin inicial)
 	contadores/ (mediciones de luz)
 	vouchers/ (registro de vouchers)
-	uploads/ (archivos públicos)
+	uploads/ (archivos viejos, solo para el admin)
 ```
 
 ## 12. Próximos pasos sugeridos
