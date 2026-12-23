@@ -104,7 +104,6 @@ export interface BorradoInquilino {
   cuentaBorrada: boolean;
 }
 
-/** The tenant's own view (GET /api/auth/inquilinos/me). */
 /** One row of the tenant's meter-reading history (SPEC 16). */
 export interface MedicionDeEstadia {
   _id: Types.ObjectId;
@@ -132,6 +131,7 @@ export interface CargasDeEstadia {
 /** How many records of each kind the tenant's history shows. */
 const CARGAS_POR_LISTA = 10;
 
+/** The tenant's own view (GET /api/auth/inquilinos/me). */
 export interface PerfilInquilino {
   nombre: string;
   apellido: string;

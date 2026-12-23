@@ -1,6 +1,6 @@
 # SPEC 16 — Acceso «Inquilino» e historial de cargas
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04, SPEC 05, SPEC 08
 > **Fecha:** 2026-12-23
 > **Objetivo:** La página pública lleva al inquilino a su app con un solo link «Inquilino», y en `/app` el inquilino con sesión (que dura 7 días) ve Medidores, Vouchers y sus últimas mediciones y vouchers cargados.
