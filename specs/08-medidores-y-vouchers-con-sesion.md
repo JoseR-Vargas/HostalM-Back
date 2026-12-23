@@ -1,6 +1,6 @@
 # SPEC 08 — Medidores y Vouchers con la sesión del inquilino
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 02, SPEC 03, SPEC 04, SPEC 05
 > **Fecha:** 2026-12-23
 > **Objetivo:** Las mediciones y los vouchers solo se cargan con la sesión de un inquilino confirmado (o el admin a su nombre desde `/admin/inquilinos`), quedan enlazados a su estadía y su unidad, y solo el admin puede leerlos.
