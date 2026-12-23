@@ -37,7 +37,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       message:
         typeof message === 'object' && 'message' in message
-          ? (message as any).message
+          ? message.message
           : message,
       timestamp: new Date().toISOString(),
       path: request.url,

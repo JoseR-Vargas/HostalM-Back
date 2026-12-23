@@ -3,9 +3,9 @@ import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type CalculoMedidorDocument = CalculoMedidor & Document;
 
-@Schema({ 
+@Schema({
   timestamps: true,
-  collection: 'calculos_medidor'
+  collection: 'calculos_medidor',
 })
 export class CalculoMedidor {
   @Prop({ required: true })
@@ -45,9 +45,9 @@ export class CalculoMedidor {
       mimeType: { type: String },
       size: { type: Number },
       data: { type: Buffer },
-      uploadedAt: { type: Date, default: Date.now }
+      uploadedAt: { type: Date, default: Date.now },
     },
-    required: false
+    required: false,
   })
   fotoAnteriorData?: {
     filename: string;
@@ -68,9 +68,9 @@ export class CalculoMedidor {
       mimeType: { type: String },
       size: { type: Number },
       data: { type: Buffer },
-      uploadedAt: { type: Date, default: Date.now }
+      uploadedAt: { type: Date, default: Date.now },
     },
-    required: false
+    required: false,
   })
   fotoActualData?: {
     filename: string;
@@ -89,14 +89,25 @@ export class CalculoMedidor {
 
   // SPEC 08: the stay and unit of the upload; null on records made before. `Schema.Types.ObjectId`:
   // `Types.ObjectId` would make the path Mixed.
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Inquilino', default: null, index: true })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Inquilino',
+    default: null,
+    index: true,
+  })
   inquilino: Types.ObjectId | null;
 
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Unidad', default: null, index: true })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'Unidad',
+    default: null,
+    index: true,
+  })
   unidad: Types.ObjectId | null;
 }
 
-export const CalculoMedidorSchema = SchemaFactory.createForClass(CalculoMedidor);
+export const CalculoMedidorSchema =
+  SchemaFactory.createForClass(CalculoMedidor);
 
 // Índices compuestos para búsquedas eficientes
 CalculoMedidorSchema.index({ habitacion: 1, fechaRegistro: -1 });

@@ -3,9 +3,9 @@ import { Document } from 'mongoose';
 
 export type ContadorDocument = Contador & Document;
 
-@Schema({ 
+@Schema({
   timestamps: true,
-  collection: 'contadores'
+  collection: 'contadores',
 })
 export class Contador {
   @Prop({ required: true, index: true })
@@ -39,9 +39,9 @@ export class Contador {
       mimeType: { type: String },
       size: { type: Number },
       data: { type: Buffer },
-      uploadedAt: { type: Date, default: Date.now }
+      uploadedAt: { type: Date, default: Date.now },
     },
-    required: false
+    required: false,
   })
   fotoMedidorData?: {
     filename: string;

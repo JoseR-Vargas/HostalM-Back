@@ -1,5 +1,12 @@
 import { Types } from 'mongoose';
-import { IsString, IsNumber, IsEmail, IsArray, IsOptional, IsDateString } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsEmail,
+  IsArray,
+  IsOptional,
+  IsDateString,
+} from 'class-validator';
 
 export class CreateVoucherDto {
   @IsString({ message: 'Nombre es requerido' })
