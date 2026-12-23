@@ -9,8 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { existsSync, statSync } from 'fs';
-import { extname, join } from 'path';
+import { existsSync, realpathSync, statSync } from 'fs';
+import { extname, join, sep } from 'path';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -57,8 +57,15 @@ export class UploadsController {
     if (!CARPETAS.has(carpeta) || !NOMBRE_SEGURO.test(archivo)) {
       throw new NotFoundException(NO_ENCONTRADO);
     }
-    const ruta = join(this.root, carpeta, archivo);
-    if (!existsSync(ruta) || !statSync(ruta).isFile()) {
+    const carpetaReal = join(this.root, carpeta);
+    const ruta = join(carpetaReal, archivo);
+    if (!existsSync(ruta)) throw new NotFoundException(NO_ENCONTRADO);
+    // A symlink must not lead outside the folder.
+    const real = realpathSync(ruta);
+    if (
+      !real.startsWith(realpathSync(carpetaReal) + sep) ||
+      !statSync(real).isFile()
+    ) {
       throw new NotFoundException(NO_ENCONTRADO);
     }
     res.set({
@@ -67,6 +74,6 @@ export class UploadsController {
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     });
-    res.sendFile(ruta);
+    res.sendFile(real);
   }
 }

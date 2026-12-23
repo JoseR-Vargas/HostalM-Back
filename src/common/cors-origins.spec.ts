@@ -31,6 +31,10 @@ describe('isAllowedOrigin', () => {
     'https://a.b--hostalmayelewoo.netlify.app',
     'https://--hostalmayelewoo.netlify.app',
     'null',
+    'https://HOSTALMAYELEWOO.netlify.app',
+    'https://x--hostalmayelewoo.netlify.app:8443',
+    'https://-x--hostalmayelewoo.netlify.app',
+    'https://evil.com#--hostalmayelewoo.netlify.app',
   ])('rejects %s', (origin) => {
     expect(isAllowedOrigin(origin, ALLOWED)).toBe(false);
   });

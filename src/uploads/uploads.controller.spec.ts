@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import request from 'supertest';
@@ -28,6 +28,8 @@ describe('UploadsController (legacy files, admin only)', () => {
     writeFileSync(join(root, 'contadores', 'luz.png'), 'contador-bytes');
     // A file next to the uploads folder that must never be reachable.
     writeFileSync(join(base, 'secreto.txt'), 'TOP-SECRET-CONTENT');
+    // A link inside the folder that points outside it.
+    symlinkSync(join(base, 'secreto.txt'), join(root, 'vouchers', 'link.jpeg'));
 
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -86,6 +88,7 @@ describe('UploadsController (legacy files, admin only)', () => {
     '/uploads/vouchers/..%2F..%2Fsecreto.txt',
     '/uploads/..%2Fsecreto.txt/x',
     '/uploads/vouchers/.hidden',
+    '/uploads/vouchers/link.jpeg',
   ])('answers 404 for %s', async (url) => {
     const res = await get(url, admin);
     expect(res.status).toBe(404);
