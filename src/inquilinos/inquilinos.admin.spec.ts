@@ -569,19 +569,20 @@ describe('InquilinosService (SPEC 05)', () => {
       }
     });
 
-    it('only deletes the current stay when it has no normalized DNI', async () => {
-      inquilinoModel.findById.mockResolvedValue(
-        estadia({ dniNormalizado: '' }),
-      );
-      borrados(0, 0);
+    it.each([[''], [undefined], [null]])(
+      'only deletes the current stay when its normalized DNI is %p',
+      async (dniNormalizado) => {
+        inquilinoModel.findById.mockResolvedValue(estadia({ dniNormalizado }));
+        borrados(0, 0);
 
-      const result = await service.borrar(ID.toString());
+        const result = await service.borrar(ID.toString());
 
-      expect(result).toEqual({ estadiasBorradas: 1, cuentaBorrada: false });
-      expect(userModel.deleteOne).not.toHaveBeenCalled();
-      expect(inquilinoModel.deleteMany).not.toHaveBeenCalled();
-      expect(inquilinoModel.deleteOne).toHaveBeenCalledWith({ _id: ID });
-    });
+        expect(result).toEqual({ estadiasBorradas: 1, cuentaBorrada: false });
+        expect(userModel.deleteOne).not.toHaveBeenCalled();
+        expect(inquilinoModel.deleteMany).not.toHaveBeenCalled();
+        expect(inquilinoModel.deleteOne).toHaveBeenCalledWith({ _id: ID });
+      },
+    );
 
     it('answers 404 for an unknown stay and 409 for a closed one, deleting nothing', async () => {
       inquilinoModel.findById.mockResolvedValueOnce(null);

@@ -473,7 +473,8 @@ export class InquilinosService {
     const dniNormalizado = inquilino.dniNormalizado;
     let cuentaBorrada = false;
     let estadiasAnteriores = 0;
-    // Without a DNI, a filter by DNI would match every document: only the current stay goes.
+    // Without a DNI only the current stay goes: mongoose drops an undefined filter key, and the
+    // filter would then match every account and every other stay.
     if (dniNormalizado) {
       const cuenta = await this.userModel.deleteOne({
         role: 'inquilino',
