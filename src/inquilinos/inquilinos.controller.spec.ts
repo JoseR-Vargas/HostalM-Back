@@ -34,6 +34,7 @@ describe('InquilinosController', () => {
     listar: jest.fn(),
     crearEnSede: jest.fn(),
     resetearPassword: jest.fn(),
+    borrar: jest.fn(),
   };
   const auth = () => ({ Authorization: `Bearer ${token}` });
   const body = (res: request.Response) =>
@@ -81,6 +82,7 @@ describe('InquilinosController', () => {
     ['get', '/inquilinos'],
     ['post', '/inquilinos'],
     ['post', `/inquilinos/${ID}/reset-password`],
+    ['delete', `/inquilinos/${ID}`],
   ] as const)('%s %s answers 401 without a token', async (method, url) => {
     const res = await request(app.getHttpServer())[method](url).send(DATOS);
 
@@ -302,6 +304,54 @@ describe('InquilinosController', () => {
       expect(body(res).message).toBe(
         'La fecha de salida no puede ser anterior a la de entrada',
       );
+    });
+  });
+
+  describe('DELETE /inquilinos/:id (SPEC 06)', () => {
+    it('deletes the tenant and answers 200 with the counts', async () => {
+      service.borrar.mockResolvedValue({
+        estadiasBorradas: 2,
+        cuentaBorrada: true,
+      });
+
+      const res = await request(app.getHttpServer())
+        .delete(`/inquilinos/${ID}`)
+        .set(auth());
+
+      expect(res.status).toBe(200);
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Inquilino borrado',
+        data: { estadiasBorradas: 2, cuentaBorrada: true },
+      });
+      expect(service.borrar).toHaveBeenCalledWith(ID);
+    });
+
+    it('answers 400 for an invalid id without deleting', async () => {
+      const res = await request(app.getHttpServer())
+        .delete('/inquilinos/no-es-un-id')
+        .set(auth());
+
+      expect(res.status).toBe(400);
+      expect(service.borrar).not.toHaveBeenCalled();
+    });
+
+    it('relays 404 and 409', async () => {
+      service.borrar
+        .mockRejectedValueOnce(new NotFoundException('Inquilino no encontrado'))
+        .mockRejectedValueOnce(new ConflictException('La estadía ya terminó'));
+
+      const notFound = await request(app.getHttpServer())
+        .delete(`/inquilinos/${ID}`)
+        .set(auth());
+      const ended = await request(app.getHttpServer())
+        .delete(`/inquilinos/${ID}`)
+        .set(auth());
+
+      expect(notFound.status).toBe(404);
+      expect(body(notFound).message).toBe('Inquilino no encontrado');
+      expect(ended.status).toBe(409);
+      expect(body(ended).message).toBe('La estadía ya terminó');
     });
   });
 

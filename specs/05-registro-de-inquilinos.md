@@ -9,7 +9,7 @@
 
 Hoy solo el admin carga inquilinos, unidad por unidad, desde `/admin/sedes` (SPEC 03). Los inquilinos no tienen cuenta. Con el registro desde la app instalada (SPEC 04), cada inquilino carga sus propios datos y el admin solo confirma y asigna la unidad.
 
-El pedido original incluía también un bug de notificaciones: en otros dispositivos y en local no se ven. La causa es que la campana arma las notificaciones en el navegador y guarda lo ya visto en el `localStorage` de cada dispositivo (`src/lib/notifications.js` del frontend). Eso se resuelve en la SPEC 06, con notificaciones guardadas en el servidor, y no forma parte de esta spec.
+El pedido original incluía también un bug de notificaciones: en otros dispositivos y en local no se ven. La causa es que la campana arma las notificaciones en el navegador y guarda lo ya visto en el `localStorage` de cada dispositivo (`src/lib/notifications.js` del frontend). Eso se resuelve en la SPEC 07, con notificaciones guardadas en el servidor, y no forma parte de esta spec.
 
 Esta spec cubre los dos repositorios:
 
@@ -44,7 +44,7 @@ Esta spec cubre los dos repositorios:
 
 **Fuera de alcance (para specs futuras):**
 
-- Notificaciones guardadas en el servidor y visibles en todos los dispositivos (SPEC 06).
+- Notificaciones guardadas en el servidor y visibles en todos los dispositivos (SPEC 07).
 - Que Medidores y Vouchers usen la sesión del inquilino o se completen solos.
 - Que el inquilino edite sus datos o cambie su contraseña desde la app.
 - Recuperar la contraseña por email.
@@ -281,7 +281,7 @@ Dependencia nueva en el backend: `google-auth-library` (verifica el ID token). E
 
 ## Decisiones
 
-- **Sí:** separar el bug de notificaciones en la SPEC 06. Es otro problema (estado en el navegador) y no depende del registro.
+- **Sí:** separar el bug de notificaciones en la SPEC 07. Es otro problema (estado en el navegador) y no depende del registro.
 - **Sí:** el registro crea un inquilino pendiente, con sede y sin unidad. El admin asigna la unidad, que es lo que lo confirma.
 - **No:** que el inquilino elija su unidad. Podría elegir una que no es la suya.
 - **Sí:** el inquilino pendiente puede iniciar sesión y ve un aviso. No queda bloqueado esperando al admin.
@@ -324,7 +324,7 @@ Dependencia nueva en el backend: `google-auth-library` (verifica el ID token). E
 
 ## Qué **no** incluye esta spec
 
-- El arreglo de notificaciones en todos los dispositivos (SPEC 06).
+- El arreglo de notificaciones en todos los dispositivos (SPEC 07).
 - Medidores y Vouchers con la sesión del inquilino.
 - Edición del perfil y cambio de contraseña por el inquilino.
 - Recuperación de contraseña por email y verificación del correo.
