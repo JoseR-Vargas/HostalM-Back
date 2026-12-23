@@ -1,6 +1,6 @@
 # SPEC 06 — Borrar inquilinos
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 03, SPEC 05
 > **Fecha:** 2026-12-23
 > **Objetivo:** El admin borra definitivamente a un inquilino desde `/admin/inquilinos` o `/admin/sedes`, con sus estadías y su cuenta, y la unidad queda libre.
