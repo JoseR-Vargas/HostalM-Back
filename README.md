@@ -36,7 +36,7 @@ GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 Notas:
 - `ADMIN_EMAIL` y `ADMIN_PASSWORD` se usan una sola vez al iniciar para crear el usuario admin si no existe.
 - Si usas MongoDB Atlas coloca allí la URL completa (con usuario y contraseña).
-- `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`).
+- `FRONTEND_URL` ayuda a CORS en producción; en desarrollo CORS está abierto (`origin: true`). En producción también se aceptan los deploy previews de Netlify del frontend (`https://<deploy-o-rama>--hostalmayelewoo.netlify.app`, ver `src/common/cors-origins.ts`).
 - `GOOGLE_CLIENT_ID` es opcional. Habilita el login con Google de los inquilinos (ver «Login con Google» más abajo).
 - `SEDE_PRINCIPAL_DIRECCION` es opcional. Al iniciar, si no existe la sede principal, se crea «Hostal Mayelewoo» con esa dirección (o `Dirección pendiente` si la variable no está). No se vuelve a crear aunque el admin la renombre.
 - Al iniciar, las unidades guardadas con la sede como texto (creadas antes de la corrección del tipo) se convierten una sola vez a ObjectId. Si no hay ninguna, no se modifica nada.
