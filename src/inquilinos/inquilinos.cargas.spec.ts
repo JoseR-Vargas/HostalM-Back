@@ -42,6 +42,7 @@ const CARGA = {
   dni: '12.345.678',
   email: 'jennifer@example.com',
   identificador: '4',
+  lecturaCorregida: null,
 };
 
 describe('InquilinosService.estadiaParaCargar (SPEC 08)', () => {
@@ -160,6 +161,23 @@ describe('InquilinosService.estadiaParaCargar (SPEC 08)', () => {
         ),
       ).rejects.toThrow(UnauthorizedException);
       expect(inquilinoModel.findById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('lecturaCorregida (SPEC 17)', () => {
+    it('returns the stay correction, for the reading chain', async () => {
+      const correccion = {
+        valor: 2.45,
+        motivo: 'Mal cargada',
+        fecha: new Date(),
+      };
+      inquilinoModel.findById.mockReturnValue(
+        lean(estadia({ lecturaCorregida: correccion })),
+      );
+      await expect(comoAdmin(ESTADIA.toString())).resolves.toEqual({
+        ...CARGA,
+        lecturaCorregida: correccion,
+      });
     });
   });
 

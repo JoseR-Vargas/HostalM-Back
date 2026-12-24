@@ -6,7 +6,6 @@ import {
   Param,
   UseInterceptors,
   UploadedFiles,
-  BadRequestException,
   Res,
   NotFoundException,
   InternalServerErrorException,
@@ -14,10 +13,10 @@ import {
   UseGuards,
   Req,
   HttpException,
+  Query,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { CalculosMedidorService } from './calculos-medidor.service';
-import { CreateCalculoMedidorDto } from './dto/create-calculo-medidor.dto';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -85,60 +84,14 @@ export class CalculosMedidorController {
         req.user,
         body.inquilinoId,
       );
-
-      // Validar campos requeridos
-      const errors: string[] = [];
-
-      if (!body.medicionAnterior || isNaN(parseFloat(body.medicionAnterior)))
-        errors.push('Medición anterior es requerida');
-      if (!body.medicionActual || isNaN(parseFloat(body.medicionActual)))
-        errors.push('Medición actual es requerida');
-      if (!body.consumoCalculado || isNaN(parseFloat(body.consumoCalculado)))
-        errors.push('Consumo calculado es requerido');
-      if (!body.montoTotal || isNaN(parseFloat(body.montoTotal)))
-        errors.push('Monto total es requerido');
-      if (!body.precioKWH || isNaN(parseFloat(body.precioKWH)))
-        errors.push('Precio por kWh es requerido');
-
-      if (errors.length > 0) {
-        throw new BadRequestException(errors.join(', '));
-      }
-
-      // Validar que la medición actual sea mayor a la anterior
-      const medicionAnterior = parseFloat(body.medicionAnterior!);
-      const medicionActual = parseFloat(body.medicionActual!);
-
-      if (medicionActual <= medicionAnterior) {
-        throw new BadRequestException(
-          'La medición actual debe ser mayor a la medición anterior',
-        );
-      }
-
-      // Crear el DTO
-      const createCalculoMedidorDto: CreateCalculoMedidorDto = {
-        nombre: estadia.nombre,
-        apellido: estadia.apellido,
-        dni: estadia.dni,
-        habitacion: estadia.identificador,
-        inquilino: estadia.inquilino,
-        unidad: estadia.unidad,
-        medicionAnterior: medicionAnterior,
-        medicionActual: medicionActual,
-        consumoCalculado: parseFloat(body.consumoCalculado!),
-        montoTotal: parseFloat(body.montoTotal!),
-        precioKWH: parseFloat(body.precioKWH!),
-        fechaRegistro: new Date(body.fechaRegistro || new Date()),
-        timestamp: body.timestamp ? parseInt(body.timestamp) : Date.now(),
-      };
-
-      // Extraer archivos si existen
-      const fotoAnterior = files?.fotoAnterior?.[0];
-      const fotoActual = files?.fotoActual?.[0];
-
-      const calculo = await this.calculosMedidorService.create(
-        createCalculoMedidorDto,
-        fotoAnterior,
-        fotoActual,
+      // SPEC 17: the reading chain decides the anterior, consumption, amount and date.
+      const calculo = await this.calculosMedidorService.registrar(
+        estadia,
+        body,
+        {
+          fotoAnterior: files?.fotoAnterior?.[0],
+          fotoActual: files?.fotoActual?.[0],
+        },
       );
 
       return {
@@ -161,6 +114,28 @@ export class CalculosMedidorController {
         'No se pudo procesar su solicitud. Intente nuevamente en unos minutos.',
       );
     }
+  }
+
+  /**
+   * SPEC 17: the anterior the next reading of the stay will use. A tenant asks for its own stay;
+   * an admin for `inquilinoId`. Declared before `GET /:id`.
+   */
+  @Roles('admin', 'inquilino')
+  @Get('anterior')
+  async anterior(
+    @Req() req: { user: UsuarioCarga },
+    @Query('inquilinoId') inquilinoId?: string,
+  ) {
+    const estadia = await this.inquilinosService.estadiaParaCargar(
+      req.user,
+      inquilinoId,
+    );
+    const { inicial, medicionAnterior, origen, fecha, yaCargoEsteMes } =
+      await this.calculosMedidorService.anteriorDeEstadia(estadia);
+    return {
+      success: true,
+      data: { inicial, medicionAnterior, origen, fecha, yaCargoEsteMes },
+    };
   }
 
   /**

@@ -38,6 +38,7 @@ describe('InquilinosController', () => {
     subirContrato: jest.fn(),
     contratoDeEstadia: jest.fn(),
     borrarContratoDeEstadia: jest.fn(),
+    corregirLecturaAnterior: jest.fn(),
   };
   const auth = () => ({ Authorization: `Bearer ${token}` });
   const body = (res: request.Response) =>
@@ -89,6 +90,7 @@ describe('InquilinosController', () => {
     ['put', `/inquilinos/${ID}/contrato`],
     ['get', `/inquilinos/${ID}/contrato`],
     ['delete', `/inquilinos/${ID}/contrato`],
+    ['patch', `/inquilinos/${ID}/lectura-anterior`],
   ] as const)('%s %s answers 401 without a token', async (method, url) => {
     const res = await request(app.getHttpServer())[method](url).send(DATOS);
 
@@ -496,6 +498,64 @@ describe('InquilinosController', () => {
         expect(res.status).toBe(404);
         expect(body(res).message).toBe('Todavía no hay contrato cargado');
       });
+    });
+  });
+
+  describe('PATCH /inquilinos/:id/lectura-anterior (SPEC 17)', () => {
+    it('passes the value and reason to the service and answers 200', async () => {
+      const lecturaCorregida = {
+        valor: 2.45,
+        motivo: 'Lectura mal cargada',
+        fecha: '2026-12-22T10:00:00.000Z',
+      };
+      service.corregirLecturaAnterior.mockResolvedValue({ lecturaCorregida });
+
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}/lectura-anterior`)
+        .set(auth())
+        .send({ valor: 2.45, motivo: 'Lectura mal cargada' });
+
+      expect(res.status).toBe(200);
+      expect(service.corregirLecturaAnterior).toHaveBeenCalledWith(ID, {
+        valor: 2.45,
+        motivo: 'Lectura mal cargada',
+      });
+      expect(body(res)).toEqual({
+        success: true,
+        message: 'Lectura anterior corregida',
+        data: { lecturaCorregida },
+      });
+    });
+
+    it('keeps the raw types so the service gives the spec messages', async () => {
+      service.corregirLecturaAnterior.mockRejectedValue(
+        new BadRequestException('Ingresá una lectura válida'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}/lectura-anterior`)
+        .set(auth())
+        .send({ valor: '2.45', motivo: 'Motivo' });
+
+      expect(res.status).toBe(400);
+      expect(body(res).message).toBe('Ingresá una lectura válida');
+      expect(service.corregirLecturaAnterior).toHaveBeenCalledWith(ID, {
+        valor: '2.45',
+        motivo: 'Motivo',
+      });
+    });
+
+    it('answers 403 to a tenant token', async () => {
+      const tenant = app
+        .get(JwtService)
+        .sign({ sub: 'cuenta-1', role: 'inquilino' });
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}/lectura-anterior`)
+        .set({ Authorization: `Bearer ${tenant}` })
+        .send({ valor: 1, motivo: 'Motivo' });
+
+      expect(res.status).toBe(403);
+      expect(service.corregirLecturaAnterior).not.toHaveBeenCalled();
     });
   });
 

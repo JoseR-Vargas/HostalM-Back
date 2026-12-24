@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  Allow,
   IsEmail,
   IsIn,
   IsMongoId,
@@ -145,4 +146,16 @@ export class LiberarInquilinoDto {
   @IfPresent()
   @Validate(FechaConstraint)
   fechaSalida?: string;
+}
+
+/**
+ * SPEC 17: body of PATCH /inquilinos/:id/lectura-anterior. Only whitelisted here; the service
+ * validates both fields with the spec messages (`Ingresá una lectura válida`, ...).
+ */
+export class CorregirLecturaAnteriorDto {
+  @Allow()
+  valor?: unknown;
+
+  @Allow()
+  motivo?: unknown;
 }

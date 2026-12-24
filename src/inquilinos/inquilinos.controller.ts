@@ -30,6 +30,7 @@ import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import {
   CreateInquilinoAdminDto,
   CreateInquilinoDto,
+  CorregirLecturaAnteriorDto,
   LiberarInquilinoDto,
   ListarInquilinosQuery,
   UpdateInquilinoDto,
@@ -79,6 +80,19 @@ export class InquilinosController {
   ) {
     const data = await this.inquilinosService.actualizar(id, dto);
     return { success: true, message: 'Inquilino actualizado', data };
+  }
+
+  /** SPEC 17: fixes the anterior of the stay's next meter reading. */
+  @Patch('inquilinos/:id/lectura-anterior')
+  async corregirLecturaAnterior(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Body() dto: CorregirLecturaAnteriorDto,
+  ) {
+    const data = await this.inquilinosService.corregirLecturaAnterior(id, {
+      valor: dto.valor,
+      motivo: dto.motivo,
+    });
+    return { success: true, message: 'Lectura anterior corregida', data };
   }
 
   @Post('inquilinos/:id/liberar')

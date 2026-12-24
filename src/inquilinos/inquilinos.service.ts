@@ -33,6 +33,7 @@ import {
   ContratoResumen,
   contratoResumen,
   Inquilino,
+  LecturaCorregida,
   normalizarDni,
   UNIDAD_INDEX_FILTER,
   UNIDAD_INDEX_NAME,
@@ -61,6 +62,10 @@ export interface ContratoPdf {
   pdf: Buffer;
   nombre: string;
 }
+
+/** Length of the reason of a meter-reading correction (SPEC 17). */
+const MIN_MOTIVO = 3;
+const MAX_MOTIVO = 200;
 
 /** Temporary passwords: no look-alike characters (0/O, 1/l/I). */
 const PASSWORD_ALFABETO =
@@ -116,6 +121,8 @@ export interface EstadiaCarga {
   dni: string;
   email: string;
   identificador: string;
+  /** SPEC 17: the admin correction the next reading uses as its anterior. */
+  lecturaCorregida: LecturaCorregida | null;
 }
 
 /** Result of DELETE /api/inquilinos/:id. */
@@ -628,6 +635,7 @@ export class InquilinosService {
       dni: estadia.dni,
       email: estadia.email,
       identificador: unidad.identificador,
+      lecturaCorregida: estadia.lecturaCorregida ?? null,
     };
   }
 
@@ -674,6 +682,65 @@ export class InquilinosService {
         fechaSalida: null,
       })
       .lean<InquilinoVigente | null>();
+  }
+
+  /**
+   * SPEC 17: the admin fixes the anterior of the stay's next meter reading. Saved readings do not
+   * change; the correction is used once.
+   */
+  async corregirLecturaAnterior(
+    id: string,
+    body: { valor?: unknown; motivo?: unknown },
+    ahora = new Date(),
+  ): Promise<{ lecturaCorregida: LecturaCorregida }> {
+    const { valor } = body;
+    if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) {
+      throw new BadRequestException('Ingresá una lectura válida');
+    }
+    const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : '';
+    if (motivo.length < MIN_MOTIVO || motivo.length > MAX_MOTIVO) {
+      throw new BadRequestException('Escribí el motivo de la corrección');
+    }
+
+    const estadia = await this.inquilinoModel
+      .findById(id)
+      .lean<InquilinoVigente | null>();
+    if (!estadia) throw new NotFoundException('Inquilino no encontrado');
+    if (estadia.fechaSalida) throw new ConflictException(ESTADIA_TERMINADA);
+    if (!estadia.unidad) throw new ConflictException(SIN_UNIDAD_PARA_CARGAR);
+
+    const lecturaCorregida = { valor, motivo, fecha: ahora };
+    await this.inquilinoModel.updateOne(
+      { _id: id },
+      { $set: { lecturaCorregida } },
+    );
+    return { lecturaCorregida };
+  }
+
+  /**
+   * Claims the correction a reading is about to use, before saving it, so it is used once even if
+   * a later step fails. A newer correction (other date) stays. False when it was already taken.
+   */
+  async consumirLecturaCorregida(
+    id: Types.ObjectId,
+    fecha: Date,
+  ): Promise<boolean> {
+    const { modifiedCount } = await this.inquilinoModel.updateOne(
+      { _id: id, 'lecturaCorregida.fecha': fecha },
+      { $set: { lecturaCorregida: null } },
+    );
+    return modifiedCount === 1;
+  }
+
+  /** Puts a claimed correction back when its reading could not be saved, unless a new one was set. */
+  async restaurarLecturaCorregida(
+    id: Types.ObjectId,
+    correccion: LecturaCorregida,
+  ): Promise<void> {
+    await this.inquilinoModel.updateOne(
+      { _id: id, lecturaCorregida: null },
+      { $set: { lecturaCorregida: correccion } },
+    );
   }
 
   /**
