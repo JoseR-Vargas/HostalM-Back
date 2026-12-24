@@ -16,7 +16,9 @@ import {
 import {
   AnteriorResuelta,
   calcularMedicion,
+  LecturaCorregida,
   mesArgentina,
+  rangoMesArgentina,
   resolverAnterior,
   UltimaMedicion,
 } from './cadena';
@@ -55,6 +57,19 @@ export interface EntradaMedicion {
 
 const YA_CARGO_ESTE_MES = 'Ya cargaste la medición de este mes';
 
+/**
+ * Readings of the stay in the Argentina month of `ahora`. SPEC 08 readings have no `mes`, so they
+ * count by their date; the unique index only covers readings with `mes`.
+ */
+function delMesDeEstadia(estadia: EstadiaCarga, ahora: Date) {
+  const mes = mesArgentina(ahora);
+  const { desde, hasta } = rangoMesArgentina(mes);
+  return {
+    inquilino: estadia.inquilino,
+    $or: [{ mes }, { mes: null, fechaRegistro: { $gte: desde, $lt: hasta } }],
+  };
+}
+
 export interface EstadisticasConsumo {
   habitacion: string;
   totalRegistros: number;
@@ -90,10 +105,7 @@ export class CalculosMedidorService {
         .sort({ fechaRegistro: -1, _id: -1 })
         .select('medicionActual fechaRegistro')
         .lean<UltimaMedicion | null>(),
-      this.calculoMedidorModel.exists({
-        inquilino: estadia.inquilino,
-        mes: mesArgentina(ahora),
-      }),
+      this.calculoMedidorModel.exists(delMesDeEstadia(estadia, ahora)),
     ]);
     return {
       ...resolverAnterior(estadia.lecturaCorregida, ultima),
@@ -122,6 +134,20 @@ export class CalculosMedidorService {
       fotoActual: Boolean(fotos.fotoActual),
     });
 
+    // The correction is claimed before saving, so it is used once even if a later step fails.
+    const correccion =
+      anterior.origen === 'correccion' ? estadia.lecturaCorregida : null;
+    if (
+      correccion &&
+      !(await this.inquilinosService.consumirLecturaCorregida(
+        estadia.inquilino,
+        correccion.fecha,
+      ))
+    ) {
+      // Another upload of the stay took it at the same time.
+      throw new ConflictException(YA_CARGO_ESTE_MES);
+    }
+
     let calculo: CalculoMedidorRespuesta;
     try {
       calculo = await this.create(
@@ -144,19 +170,29 @@ export class CalculosMedidorService {
         fotos.fotoActual,
       );
     } catch (error) {
+      if (correccion) await this.restaurarCorreccion(estadia, correccion);
       if (isDuplicateKeyOn(error, 'mes')) {
         throw new ConflictException(YA_CARGO_ESTE_MES);
       }
       throw error;
     }
 
-    if (anterior.origen === 'correccion' && estadia.lecturaCorregida) {
-      await this.inquilinosService.consumirLecturaCorregida(
-        estadia.inquilino,
-        estadia.lecturaCorregida.fecha,
-      );
-    }
     return calculo;
+  }
+
+  /** Best effort: if this fails too, the admin sets the correction again. */
+  private async restaurarCorreccion(
+    estadia: EstadiaCarga,
+    correccion: LecturaCorregida,
+  ): Promise<void> {
+    try {
+      await this.inquilinosService.restaurarLecturaCorregida(
+        estadia.inquilino,
+        correccion,
+      );
+    } catch (error) {
+      this.logger.error('No se pudo restaurar la lectura corregida', error);
+    }
   }
 
   private getBucket(): GridFSBucket {

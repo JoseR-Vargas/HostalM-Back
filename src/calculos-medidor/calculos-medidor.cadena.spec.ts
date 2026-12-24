@@ -62,7 +62,10 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
     exists: jest.fn(),
     findById: jest.fn(),
   };
-  const inquilinos = { consumirLecturaCorregida: jest.fn() };
+  const inquilinos = {
+    consumirLecturaCorregida: jest.fn(),
+    restaurarLecturaCorregida: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -108,9 +111,19 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
         inquilino: ESTADIA.inquilino,
       });
       expect(q.sort).toHaveBeenCalledWith({ fechaRegistro: -1, _id: -1 });
+      // SPEC 08 readings have no `mes`: they count by their date in the Argentina month.
       expect(model.exists).toHaveBeenCalledWith({
         inquilino: ESTADIA.inquilino,
-        mes: '2026-12',
+        $or: [
+          { mes: '2026-12' },
+          {
+            mes: null,
+            fechaRegistro: {
+              $gte: new Date('2026-12-01T03:00:00.000Z'),
+              $lt: new Date('2027-01-01T03:00:00.000Z'),
+            },
+          },
+        ],
       });
     });
 
@@ -196,7 +209,7 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
       expect(inquilinos.consumirLecturaCorregida).not.toHaveBeenCalled();
     });
 
-    it('uses the admin correction and then consumes it', async () => {
+    it('claims the admin correction before saving and uses it', async () => {
       ultima({
         _id: new Types.ObjectId(),
         medicionActual: 9,
@@ -207,12 +220,22 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
         motivo: 'Mal',
         fecha: new Date('2026-12-01'),
       };
+      const orden: string[] = [];
+      inquilinos.consumirLecturaCorregida.mockImplementation(() => {
+        orden.push('claim');
+        return Promise.resolve(true);
+      });
+      create.mockImplementation(() => {
+        orden.push('create');
+        return Promise.resolve({ _id: 'c1' });
+      });
       await service.registrar(
         { ...ESTADIA, lecturaCorregida: correccion },
         { medicionActual: '4' },
         { fotoActual: FOTO },
         AHORA,
       );
+      expect(orden).toEqual(['claim', 'create']);
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
           medicionAnterior: 3,
@@ -226,6 +249,45 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
       expect(inquilinos.consumirLecturaCorregida).toHaveBeenCalledWith(
         ESTADIA.inquilino,
         correccion.fecha,
+      );
+      expect(inquilinos.restaurarLecturaCorregida).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 and saves nothing when another upload already took the correction', async () => {
+      ultima(null);
+      inquilinos.consumirLecturaCorregida.mockResolvedValue(false);
+      await expect(
+        service.registrar(
+          {
+            ...ESTADIA,
+            lecturaCorregida: { valor: 1, motivo: 'x', fecha: AHORA },
+          },
+          { medicionActual: '2' },
+          { fotoActual: FOTO },
+          AHORA,
+        ),
+      ).rejects.toThrow(
+        new ConflictException('Ya cargaste la medición de este mes'),
+      );
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('puts the correction back when saving fails', async () => {
+      ultima(null);
+      const correccion = { valor: 1, motivo: 'x', fecha: AHORA };
+      inquilinos.consumirLecturaCorregida.mockResolvedValue(true);
+      create.mockRejectedValue(new Error('GridFS down'));
+      await expect(
+        service.registrar(
+          { ...ESTADIA, lecturaCorregida: correccion },
+          { medicionActual: '2' },
+          { fotoActual: FOTO },
+          AHORA,
+        ),
+      ).rejects.toThrow('GridFS down');
+      expect(inquilinos.restaurarLecturaCorregida).toHaveBeenCalledWith(
+        ESTADIA.inquilino,
+        correccion,
       );
     });
 
@@ -244,6 +306,7 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
 
     it('turns a duplicate month (concurrent upload) into 409 and keeps the correction', async () => {
       ultima(null);
+      inquilinos.consumirLecturaCorregida.mockResolvedValue(true);
       create.mockRejectedValue(
         Object.assign(new Error('E11000 duplicate key'), {
           code: 11000,
@@ -263,7 +326,7 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
       ).rejects.toThrow(
         new ConflictException('Ya cargaste la medición de este mes'),
       );
-      expect(inquilinos.consumirLecturaCorregida).not.toHaveBeenCalled();
+      expect(inquilinos.restaurarLecturaCorregida).toHaveBeenCalled();
     });
   });
 

@@ -1,6 +1,6 @@
 # SPEC 17 — Medición anterior encadenada
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 03, SPEC 08
 > **Fecha:** 2026-12-23
 > **Objetivo:** El inquilino carga la lectura inicial del medidor una sola vez por estadía, y desde ahí la medición anterior queda congelada en la actual de su carga previa, con una medición por mes y el consumo y el monto calculados por el backend.
