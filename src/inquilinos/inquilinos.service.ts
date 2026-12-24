@@ -664,14 +664,29 @@ export class InquilinosService {
     return { lecturaCorregida };
   }
 
-  /** Clears the correction a reading just used; a newer correction (other date) stays. */
+  /**
+   * Claims the correction a reading is about to use, before saving it, so it is used once even if
+   * a later step fails. A newer correction (other date) stays. False when it was already taken.
+   */
   async consumirLecturaCorregida(
     id: Types.ObjectId,
     fecha: Date,
-  ): Promise<void> {
-    await this.inquilinoModel.updateOne(
+  ): Promise<boolean> {
+    const { modifiedCount } = await this.inquilinoModel.updateOne(
       { _id: id, 'lecturaCorregida.fecha': fecha },
       { $set: { lecturaCorregida: null } },
+    );
+    return modifiedCount === 1;
+  }
+
+  /** Puts a claimed correction back when its reading could not be saved, unless a new one was set. */
+  async restaurarLecturaCorregida(
+    id: Types.ObjectId,
+    correccion: LecturaCorregida,
+  ): Promise<void> {
+    await this.inquilinoModel.updateOne(
+      { _id: id, lecturaCorregida: null },
+      { $set: { lecturaCorregida: correccion } },
     );
   }
 

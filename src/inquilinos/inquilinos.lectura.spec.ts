@@ -138,12 +138,33 @@ describe('InquilinosService lectura anterior (SPEC 17)', () => {
   });
 
   describe('consumirLecturaCorregida', () => {
-    it('clears only the correction that was used (same date)', async () => {
+    it('claims only the correction that was read (same date) and says whether it got it', async () => {
       const fecha = new Date('2026-12-22T10:00:00.000Z');
-      await service.consumirLecturaCorregida(new Types.ObjectId(ID), fecha);
+      await expect(
+        service.consumirLecturaCorregida(new Types.ObjectId(ID), fecha),
+      ).resolves.toBe(true);
       expect(inquilinoModel.updateOne).toHaveBeenCalledWith(
         { _id: new Types.ObjectId(ID), 'lecturaCorregida.fecha': fecha },
         { $set: { lecturaCorregida: null } },
+      );
+
+      inquilinoModel.updateOne.mockResolvedValue({ modifiedCount: 0 });
+      await expect(
+        service.consumirLecturaCorregida(new Types.ObjectId(ID), fecha),
+      ).resolves.toBe(false);
+    });
+  });
+
+  describe('restaurarLecturaCorregida', () => {
+    it('puts a claimed correction back only while no other one was set', async () => {
+      const correccion = { valor: 3, motivo: 'Mal', fecha: new Date() };
+      await service.restaurarLecturaCorregida(
+        new Types.ObjectId(ID),
+        correccion,
+      );
+      expect(inquilinoModel.updateOne).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(ID), lecturaCorregida: null },
+        { $set: { lecturaCorregida: correccion } },
       );
     });
   });

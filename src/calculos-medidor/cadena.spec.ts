@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import {
   calcularMedicion,
   mesArgentina,
+  rangoMesArgentina,
   PRECIO_KWH,
   resolverAnterior,
 } from './cadena';
@@ -13,6 +14,15 @@ describe('mesArgentina', () => {
     expect(mesArgentina(new Date('2027-01-01T02:30:00.000Z'))).toBe('2026-12');
     expect(mesArgentina(new Date('2027-01-01T03:00:00.000Z'))).toBe('2027-01');
     expect(mesArgentina(new Date('2026-03-15T12:00:00.000Z'))).toBe('2026-03');
+  });
+});
+
+describe('rangoMesArgentina', () => {
+  it('gives the UTC bounds of an Argentina month (UTC-3)', () => {
+    expect(rangoMesArgentina('2026-12')).toEqual({
+      desde: new Date('2026-12-01T03:00:00.000Z'),
+      hasta: new Date('2027-01-01T03:00:00.000Z'),
+    });
   });
 });
 
@@ -146,6 +156,16 @@ describe('calcularMedicion', () => {
       calcularMedicion(encadenada, { medicionActual: '2.45' }, FOTOS),
     ).toMatchObject({ consumoCalculado: 0, montoTotal: 0 });
   });
+
+  it.each([['1e3'], ['0x10'], ['Infinity'], ['2.'], ['.5'], ['2.4.5']])(
+    'rejects %p as a reading (only digits with one decimal point or comma)',
+    (valor) => {
+      falla(
+        () => calcularMedicion(encadenada, { medicionActual: valor }, FOTOS),
+        'Medición actual es requerida',
+      );
+    },
+  );
 
   it('accepts a decimal comma and rejects negative readings', () => {
     expect(

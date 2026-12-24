@@ -56,6 +56,22 @@ export function mesArgentina(fecha: Date): string {
   return `${anio}-${mes}`;
 }
 
+/**
+ * UTC bounds of an Argentina month ('AAAA-MM'). Argentina is UTC-3 all year (no daylight saving),
+ * so the month starts at 03:00 UTC of its first day.
+ */
+export function rangoMesArgentina(mes: string): { desde: Date; hasta: Date } {
+  const [anio, numero] = mes.split('-').map(Number);
+  const siguiente =
+    numero === 12
+      ? `${anio + 1}-01`
+      : `${anio}-${String(numero + 1).padStart(2, '0')}`;
+  return {
+    desde: new Date(`${mes}-01T03:00:00.000Z`),
+    hasta: new Date(`${siguiente}-01T03:00:00.000Z`),
+  };
+}
+
 /** Picks the anterior: an admin correction, else the last reading, else the initial reading. */
 export function resolverAnterior(
   correccion: LecturaCorregida | null,
@@ -90,9 +106,11 @@ export function resolverAnterior(
 
 /** A non-negative reading typed with a decimal point or comma, or null. */
 function lectura(valor: unknown): number | null {
-  if (typeof valor !== 'string' || !valor.trim()) return null;
-  const numero = Number(valor.trim().replace(',', '.'));
-  return Number.isFinite(numero) && numero >= 0 ? numero : null;
+  if (typeof valor !== 'string') return null;
+  const texto = valor.trim();
+  // Only digits with an optional decimal part: `Number()` alone would take '1e3' or '0x10'.
+  if (!/^\d+(?:[.,]\d+)?$/.test(texto)) return null;
+  return Number(texto.replace(',', '.'));
 }
 
 const dosDecimales = (n: number) => Math.round(n * 100) / 100;
