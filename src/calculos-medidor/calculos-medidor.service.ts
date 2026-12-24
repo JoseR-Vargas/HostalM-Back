@@ -445,6 +445,9 @@ export class CalculosMedidorService {
     if (transformed.fotoAnteriorData) {
       delete transformed.fotoAnteriorData.data;
       transformed.fotoAnteriorUrl = `/api/calculos-medidor/${String(calculo._id)}/foto-anterior`;
+    } else if (transformed.medicionPrevia) {
+      // SPEC 17: a chained reading's anterior photo is the previous reading's current photo.
+      transformed.fotoAnteriorUrl = `/api/calculos-medidor/${String(calculo._id)}/foto-anterior`;
     }
 
     if (transformed.fotoActualData) {

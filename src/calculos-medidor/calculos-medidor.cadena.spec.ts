@@ -267,6 +267,42 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
     });
   });
 
+  describe('list transform', () => {
+    it('gives a chained reading an anterior photo URL (the previous reading photo)', () => {
+      const doc = {
+        _id: 'c2',
+        toObject: () => ({
+          _id: 'c2',
+          medicionPrevia: new Types.ObjectId(),
+          fotoAnteriorData: null,
+        }),
+      };
+      const t = (
+        service as unknown as {
+          transformCalculoWithImageUrls: (d: unknown) => {
+            fotoAnteriorUrl?: string;
+          };
+        }
+      ).transformCalculoWithImageUrls(doc);
+      expect(t.fotoAnteriorUrl).toBe('/api/calculos-medidor/c2/foto-anterior');
+    });
+
+    it('keeps no anterior URL without own photo and without a previous reading', () => {
+      const doc = {
+        _id: 'c3',
+        toObject: () => ({ _id: 'c3', medicionPrevia: null }),
+      };
+      const t = (
+        service as unknown as {
+          transformCalculoWithImageUrls: (d: unknown) => {
+            fotoAnteriorUrl?: string;
+          };
+        }
+      ).transformCalculoWithImageUrls(doc);
+      expect(t.fotoAnteriorUrl).toBeUndefined();
+    });
+  });
+
   describe('getFotoAnteriorResource', () => {
     it('falls back to the current photo of the previous reading', async () => {
       const previa = new Types.ObjectId();
