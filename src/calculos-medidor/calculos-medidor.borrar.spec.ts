@@ -35,6 +35,7 @@ describe('CalculosMedidorService.borrar (SPEC 18)', () => {
     findById: jest.fn<Consulta, [string]>(),
     updateOne: jest.fn(),
     deleteOne: jest.fn(),
+    exists: jest.fn(),
   };
   const bucket = { delete: jest.fn() };
   let logError: jest.SpyInstance;
@@ -61,6 +62,8 @@ describe('CalculosMedidorService.borrar (SPEC 18)', () => {
       .mockImplementation(() => undefined);
     model.updateOne.mockResolvedValue({ matchedCount: 0 });
     model.deleteOne.mockResolvedValue({ deletedCount: 1 });
+    // No other reading uses the files, unless a test says so.
+    model.exists.mockResolvedValue(null);
     bucket.delete.mockResolvedValue(undefined);
   });
   afterEach(() => logError.mockRestore());
@@ -99,6 +102,8 @@ describe('CalculosMedidorService.borrar (SPEC 18)', () => {
   it('hands its current photo to the next chained reading as its own anterior photo and keeps the file', async () => {
     existe({ fotoActualFileId: FOTO_ACTUAL, fotoActualData: FOTO_ACTUAL_DATA });
     model.updateOne.mockResolvedValue({ matchedCount: 1 });
+    // After the hand-over, the next reading owns the file as its anterior photo.
+    model.exists.mockResolvedValue({ _id: new Types.ObjectId() });
 
     await service.borrar(ID.toString());
 
@@ -118,6 +123,45 @@ describe('CalculosMedidorService.borrar (SPEC 18)', () => {
     );
     expect(model.deleteOne).toHaveBeenCalledWith({ _id: ID });
     expect(bucket.delete).not.toHaveBeenCalled();
+  });
+
+  it('never deletes a file another reading still uses, also on a retry after the hand-over', async () => {
+    // A retry: the first attempt handed the photo over and then failed, so nothing matches now.
+    existe({
+      fotoAnteriorFileId: FOTO_ANTERIOR,
+      fotoActualFileId: FOTO_ACTUAL,
+    });
+    model.updateOne.mockResolvedValue({ matchedCount: 0 });
+    model.exists.mockImplementation(
+      (filtro: { $or: Record<string, Types.ObjectId>[] }) =>
+        Promise.resolve(
+          filtro.$or.some((c) => Object.values(c)[0] === FOTO_ACTUAL)
+            ? { _id: new Types.ObjectId() }
+            : null,
+        ),
+    );
+
+    await service.borrar(ID.toString());
+
+    expect(model.exists).toHaveBeenCalledWith({
+      $or: [
+        { fotoAnteriorFileId: FOTO_ACTUAL },
+        { fotoActualFileId: FOTO_ACTUAL },
+      ],
+    });
+    expect(bucket.delete.mock.calls).toEqual([[FOTO_ANTERIOR]]);
+  });
+
+  it('keeps and logs a file when it cannot check whether another reading uses it', async () => {
+    existe({ fotoActualFileId: FOTO_ACTUAL });
+    model.exists.mockRejectedValue(new Error('connection lost'));
+
+    await expect(service.borrar(ID.toString())).resolves.toBeUndefined();
+    expect(bucket.delete).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      expect.stringContaining(FOTO_ACTUAL.toString()),
+      expect.any(Error),
+    );
   });
 
   it('hands over a legacy photo stored as a buffer', async () => {

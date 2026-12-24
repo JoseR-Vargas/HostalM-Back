@@ -74,6 +74,7 @@ interface MedicionDeEstadia {
 4. Borrar de GridFS los archivos propios de la borrada que nadie más usa:
    - `fotoAnteriorFileId` (solo lo tienen la medición inicial y las legadas).
    - `fotoActualFileId`, salvo que se haya pasado a la siguiente en el paso 2.
+   Antes de borrar cada archivo se comprueba que ninguna otra medición lo use (`fotoAnteriorFileId` o `fotoActualFileId`). Así un reintento después de un fallo parcial, o dos borrados simultáneos, no eliminan la foto traspasada. Si esa comprobación falla, el archivo se conserva y se registra en el log.
    Un archivo que ya no existe en GridFS cuenta como borrado. Si el borrado de un archivo falla, se registra en el log con su `fileId` y la respuesta sigue siendo 200: el documento ya se borró y el archivo queda huérfano.
 
 Efectos sobre la cadena de la SPEC 17, sin código nuevo:

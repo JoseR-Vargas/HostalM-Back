@@ -501,23 +501,39 @@ export class CalculosMedidorService {
     if (calculo.fotoActualData) {
       traspaso.fotoAnteriorData = calculo.fotoActualData;
     }
-    const { matchedCount } = await this.calculoMedidorModel.updateOne(
+    await this.calculoMedidorModel.updateOne(
       { medicionPrevia: calculo._id },
       { $set: traspaso },
     );
 
     await this.calculoMedidorModel.deleteOne({ _id: calculo._id });
 
-    const archivos = [calculo.fotoAnteriorFileId];
-    if (!matchedCount) archivos.push(calculo.fotoActualFileId);
-    for (const fileId of archivos) {
+    for (const fileId of [
+      calculo.fotoAnteriorFileId,
+      calculo.fotoActualFileId,
+    ]) {
       if (fileId) await this.borrarArchivo(fileId);
     }
   }
 
-  /** Best effort: the document is already gone, so a failure only leaves a logged orphan file. */
+  /**
+   * Whether another reading still uses the file (a handed-over photo). Checked against the stored
+   * data, not against this call's hand-over, so a retry or a concurrent delete never removes it.
+   */
+  private async archivoEnUso(fileId: Types.ObjectId): Promise<boolean> {
+    const uso = await this.calculoMedidorModel.exists({
+      $or: [{ fotoAnteriorFileId: fileId }, { fotoActualFileId: fileId }],
+    });
+    return Boolean(uso);
+  }
+
+  /**
+   * Best effort: the document is already gone, so a failure only leaves a logged orphan file. A file
+   * another reading still uses is kept.
+   */
   private async borrarArchivo(fileId: Types.ObjectId): Promise<void> {
     try {
+      if (await this.archivoEnUso(fileId)) return;
       await this.getBucket().delete(fileId);
     } catch (error) {
       // Already gone: nothing left to delete.
