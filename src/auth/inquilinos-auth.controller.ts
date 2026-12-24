@@ -2,11 +2,13 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { contratoResponse } from '../inquilinos/contrato-http';
 import { Roles } from './decorators/roles.decorator';
 import {
   GoogleLoginDto,
@@ -19,7 +21,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { InquilinosAuthService } from './inquilinos-auth.service';
 
-/** Tenant accounts (SPEC 05). Every route is public except `me` and `me/cargas`. */
+/** Tenant accounts (SPEC 05). Every route is public except `me`, `me/cargas` and `me/contrato`. */
 @Controller('auth')
 export class InquilinosAuthController {
   constructor(
@@ -69,5 +71,14 @@ export class InquilinosAuthController {
   async cargas(@Req() req: { user: { sub: string } }) {
     const data = await this.inquilinosAuth.cargas(req.user.sub);
     return { success: true, message: 'Cargas obtenidas', data };
+  }
+
+  /** SPEC 17: the contract PDF of the tenant's current stay. */
+  @Get('inquilinos/me/contrato')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('inquilino')
+  @Header('Cache-Control', 'no-store')
+  async contrato(@Req() req: { user: { sub: string } }) {
+    return contratoResponse(await this.inquilinosAuth.contrato(req.user.sub));
   }
 }

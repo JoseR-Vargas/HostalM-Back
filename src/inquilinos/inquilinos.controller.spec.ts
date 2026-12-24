@@ -35,6 +35,9 @@ describe('InquilinosController', () => {
     crearEnSede: jest.fn(),
     resetearPassword: jest.fn(),
     borrar: jest.fn(),
+    subirContrato: jest.fn(),
+    contratoDeEstadia: jest.fn(),
+    borrarContratoDeEstadia: jest.fn(),
   };
   const auth = () => ({ Authorization: `Bearer ${token}` });
   const body = (res: request.Response) =>
@@ -83,6 +86,9 @@ describe('InquilinosController', () => {
     ['post', '/inquilinos'],
     ['post', `/inquilinos/${ID}/reset-password`],
     ['delete', `/inquilinos/${ID}`],
+    ['put', `/inquilinos/${ID}/contrato`],
+    ['get', `/inquilinos/${ID}/contrato`],
+    ['delete', `/inquilinos/${ID}/contrato`],
   ] as const)('%s %s answers 401 without a token', async (method, url) => {
     const res = await request(app.getHttpServer())[method](url).send(DATOS);
 
@@ -285,6 +291,211 @@ describe('InquilinosController', () => {
 
       expect(res.status).toBe(400);
       expect(body(res).message).toBe(message);
+    });
+  });
+
+  describe('contract endpoints (SPEC 17)', () => {
+    const ruta = `/inquilinos/${ID}/contrato`;
+    const PDF = Buffer.from('%PDF-1.4\n%contrato de prueba\n');
+    const SUBIDO_EN = '2026-12-23T10:00:00.000Z';
+
+    describe('PUT /inquilinos/:id/contrato', () => {
+      it('stores the PDF and answers 200 with size and date', async () => {
+        service.subirContrato.mockResolvedValue({
+          tamano: PDF.length,
+          subidoEn: new Date(SUBIDO_EN),
+        });
+
+        const res = await request(app.getHttpServer())
+          .put(ruta)
+          .set(auth())
+          .attach('contrato', PDF, {
+            filename: 'contrato.pdf',
+            contentType: 'application/pdf',
+          });
+
+        expect(res.status).toBe(200);
+        expect(service.subirContrato).toHaveBeenCalledWith(ID, PDF);
+        expect(body(res)).toMatchObject({
+          success: true,
+          data: { contrato: { tamano: PDF.length, subidoEn: SUBIDO_EN } },
+        });
+      });
+
+      it('answers 400 Falta el archivo del contrato without a file', async () => {
+        const res = await request(app.getHttpServer())
+          .put(ruta)
+          .set(auth())
+          .field('otro', 'x');
+
+        expect(res.status).toBe(400);
+        expect(body(res).message).toBe('Falta el archivo del contrato');
+        expect(service.subirContrato).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['a non-PDF type', Buffer.from('%PDF-1.4'), 'image/png'],
+        [
+          'a PDF type without the %PDF- signature',
+          Buffer.from('hola'),
+          'application/pdf',
+        ],
+      ])(
+        'answers 400 El contrato debe ser un PDF for %s',
+        async (_caso, archivo, contentType) => {
+          const res = await request(app.getHttpServer())
+            .put(ruta)
+            .set(auth())
+            .attach('contrato', archivo, {
+              filename: 'contrato.pdf',
+              contentType,
+            });
+
+          expect(res.status).toBe(400);
+          expect(body(res).message).toBe('El contrato debe ser un PDF');
+          expect(service.subirContrato).not.toHaveBeenCalled();
+        },
+      );
+
+      it('answers 413 El contrato no puede superar los 10 MB above 10 MB', async () => {
+        const grande = Buffer.concat([
+          Buffer.from('%PDF-'),
+          Buffer.alloc(10 * 1024 * 1024),
+        ]);
+
+        const res = await request(app.getHttpServer())
+          .put(ruta)
+          .set(auth())
+          .attach('contrato', grande, {
+            filename: 'contrato.pdf',
+            contentType: 'application/pdf',
+          });
+
+        expect(res.status).toBe(413);
+        expect(body(res)).toMatchObject({
+          success: false,
+          message: 'El contrato no puede superar los 10 MB',
+        });
+        expect(service.subirContrato).not.toHaveBeenCalled();
+      });
+
+      it('accepts exactly 10 MB', async () => {
+        service.subirContrato.mockResolvedValue({
+          tamano: 1,
+          subidoEn: new Date(),
+        });
+        const justo = Buffer.concat([
+          Buffer.from('%PDF-'),
+          Buffer.alloc(10 * 1024 * 1024 - 5),
+        ]);
+
+        const res = await request(app.getHttpServer())
+          .put(ruta)
+          .set(auth())
+          .attach('contrato', justo, {
+            filename: 'contrato.pdf',
+            contentType: 'application/pdf',
+          });
+
+        expect(res.status).toBe(200);
+      });
+
+      it('relays 404 and 409 for an unknown or closed stay', async () => {
+        service.subirContrato
+          .mockRejectedValueOnce(
+            new NotFoundException('Inquilino no encontrado'),
+          )
+          .mockRejectedValueOnce(
+            new ConflictException('La estadía ya terminó'),
+          );
+        const subir = () =>
+          request(app.getHttpServer())
+            .put(ruta)
+            .set(auth())
+            .attach('contrato', PDF, {
+              filename: 'contrato.pdf',
+              contentType: 'application/pdf',
+            });
+
+        expect((await subir()).status).toBe(404);
+        expect((await subir()).status).toBe(409);
+      });
+
+      it('answers 400 for an invalid id', async () => {
+        const res = await request(app.getHttpServer())
+          .put('/inquilinos/nope/contrato')
+          .set(auth())
+          .attach('contrato', PDF, {
+            filename: 'contrato.pdf',
+            contentType: 'application/pdf',
+          });
+
+        expect(res.status).toBe(400);
+        expect(service.subirContrato).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('GET /inquilinos/:id/contrato', () => {
+      it('sends the PDF inline, with its file name and no-store', async () => {
+        service.contratoDeEstadia.mockResolvedValue({
+          pdf: PDF,
+          nombre: 'contrato-12345678.pdf',
+        });
+
+        const res = await request(app.getHttpServer())
+          .get(ruta)
+          .set(auth())
+          .buffer(true)
+          .parse((response, callback) => {
+            const chunks: Buffer[] = [];
+            response.on('data', (chunk: Buffer) => chunks.push(chunk));
+            response.on('end', () => callback(null, Buffer.concat(chunks)));
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.headers['content-type']).toBe('application/pdf');
+        expect(res.headers['content-disposition']).toBe(
+          'inline; filename="contrato-12345678.pdf"',
+        );
+        expect(res.headers['cache-control']).toBe('no-store');
+        expect(res.body).toEqual(PDF);
+        expect(service.contratoDeEstadia).toHaveBeenCalledWith(ID);
+      });
+
+      it('relays 404 Todavía no hay contrato cargado', async () => {
+        service.contratoDeEstadia.mockRejectedValue(
+          new NotFoundException('Todavía no hay contrato cargado'),
+        );
+
+        const res = await request(app.getHttpServer()).get(ruta).set(auth());
+
+        expect(res.status).toBe(404);
+        expect(body(res).message).toBe('Todavía no hay contrato cargado');
+      });
+    });
+
+    describe('DELETE /inquilinos/:id/contrato', () => {
+      it('deletes the contract and answers 200 with success', async () => {
+        service.borrarContratoDeEstadia.mockResolvedValue(undefined);
+
+        const res = await request(app.getHttpServer()).delete(ruta).set(auth());
+
+        expect(res.status).toBe(200);
+        expect(body(res).success).toBe(true);
+        expect(service.borrarContratoDeEstadia).toHaveBeenCalledWith(ID);
+        expect(service.borrar).not.toHaveBeenCalled();
+      });
+
+      it('relays 404 Todavía no hay contrato cargado', async () => {
+        service.borrarContratoDeEstadia.mockRejectedValue(
+          new NotFoundException('Todavía no hay contrato cargado'),
+        );
+
+        const res = await request(app.getHttpServer()).delete(ruta).set(auth());
+
+        expect(res.status).toBe(404);
+        expect(body(res).message).toBe('Todavía no hay contrato cargado');
+      });
     });
   });
 

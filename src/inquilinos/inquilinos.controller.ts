@@ -3,13 +3,26 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
   Post,
+  Put,
   Query,
+  UploadedFile,
+  UseFilters,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { ContratoSubido } from './contrato-http';
+import {
+  checkContratoPdf,
+  ContratoTooLargeFilter,
+  contratoResponse,
+  MAX_CONTRATO_BYTES,
+} from './contrato-http';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -83,5 +96,38 @@ export class InquilinosController {
   async borrar(@Param('id', ParseObjectIdPipe) id: string) {
     const data = await this.inquilinosService.borrar(id);
     return { success: true, message: 'Inquilino borrado', data };
+  }
+
+  /** SPEC 17: uploads or replaces the contract PDF of a current stay. */
+  @Put('inquilinos/:id/contrato')
+  @HttpCode(200)
+  @UseFilters(ContratoTooLargeFilter)
+  @UseInterceptors(
+    FileInterceptor('contrato', {
+      // No storage option: multer keeps the file in memory (file.buffer). Busboy cuts a file when
+      // it reaches `fileSize`, so the limit is one byte above the largest accepted PDF.
+      limits: { fileSize: MAX_CONTRATO_BYTES + 1, files: 1 },
+    }),
+  )
+  async subirContrato(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @UploadedFile() file?: ContratoSubido,
+  ) {
+    const pdf = checkContratoPdf(file);
+    const contrato = await this.inquilinosService.subirContrato(id, pdf);
+    return { success: true, message: 'Contrato cargado', data: { contrato } };
+  }
+
+  @Get('inquilinos/:id/contrato')
+  @Header('Cache-Control', 'no-store')
+  async contrato(@Param('id', ParseObjectIdPipe) id: string) {
+    return contratoResponse(await this.inquilinosService.contratoDeEstadia(id));
+  }
+
+  @Delete('inquilinos/:id/contrato')
+  @HttpCode(200)
+  async borrarContrato(@Param('id', ParseObjectIdPipe) id: string) {
+    await this.inquilinosService.borrarContratoDeEstadia(id);
+    return { success: true, message: 'Contrato borrado' };
   }
 }

@@ -11,6 +11,7 @@ import { Model, Types } from 'mongoose';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import {
   CargasDeEstadia,
+  ContratoPdf,
   CUENTA_CON_ESE_DNI,
   InquilinosService,
   PerfilInquilino,
@@ -166,6 +167,18 @@ export class InquilinosAuthService {
       throw new UnauthorizedException('Invalid or expired token');
     }
     return this.inquilinos.cargasDeEstadia(
+      cuenta.dniNormalizado ?? '',
+      cuenta.email,
+    );
+  }
+
+  /** The contract PDF of the account's current stay (SPEC 17). */
+  async contrato(userId: string): Promise<ContratoPdf> {
+    const cuenta = await this.userModel.findById(userId);
+    if (!cuenta || cuenta.role !== 'inquilino' || !cuenta.isActive) {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    return this.inquilinos.contratoDeCuenta(
       cuenta.dniNormalizado ?? '',
       cuenta.email,
     );

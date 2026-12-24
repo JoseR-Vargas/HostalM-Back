@@ -39,6 +39,7 @@ describe('InquilinosAuthService', () => {
   const inquilinos = {
     vigentePorDni: jest.fn(),
     cargasDeEstadia: jest.fn(),
+    contratoDeCuenta: jest.fn(),
     crearEnSede: jest.fn(),
     eliminar: jest.fn(),
     perfilPorDni: jest.fn(),
@@ -235,6 +236,37 @@ describe('InquilinosAuthService', () => {
     it('answers 401 when the account no longer exists', async () => {
       userModel.findById.mockResolvedValue(null);
       await expect(service.perfil('u1')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('contrato (SPEC 17)', () => {
+    const CONTRATO = { pdf: Buffer.from('%PDF-'), nombre: 'contrato-1.pdf' };
+
+    it('reads the contract of the account in the token', async () => {
+      userModel.findById.mockResolvedValue({
+        role: 'inquilino',
+        dniNormalizado: '1',
+        email: 'ana@x.com',
+        isActive: true,
+      });
+      inquilinos.contratoDeCuenta.mockResolvedValue(CONTRATO);
+      await expect(service.contrato('u1')).resolves.toBe(CONTRATO);
+      expect(inquilinos.contratoDeCuenta).toHaveBeenCalledWith(
+        '1',
+        'ana@x.com',
+      );
+    });
+
+    it.each([
+      ['no longer exists', null],
+      ['is inactive', { role: 'inquilino', isActive: false, email: 'a@x.com' }],
+      ['is not a tenant', { role: 'admin', isActive: true, email: 'a@x.com' }],
+    ])('answers 401 when the account %s', async (_caso, cuenta) => {
+      userModel.findById.mockResolvedValue(cuenta);
+      await expect(service.contrato('u1')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(inquilinos.contratoDeCuenta).not.toHaveBeenCalled();
     });
   });
 

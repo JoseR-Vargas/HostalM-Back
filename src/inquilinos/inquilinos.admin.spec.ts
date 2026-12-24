@@ -528,6 +528,10 @@ describe('InquilinosService (SPEC 05)', () => {
       inquilinoModel.deleteMany.mockResolvedValue({ deletedCount: closed });
       inquilinoModel.deleteOne.mockResolvedValue({ deletedCount: current });
     };
+    // SPEC 17 looks for contract PDFs to delete first; none in these SPEC 06 cases.
+    beforeEach(() => {
+      inquilinoModel.find.mockReturnValue(query([]));
+    });
 
     it('deletes the tenant account by DNI, then every closed stay of that DNI, then the current stay', async () => {
       inquilinoModel.findById.mockResolvedValue(estadia({ unidad: null }));
