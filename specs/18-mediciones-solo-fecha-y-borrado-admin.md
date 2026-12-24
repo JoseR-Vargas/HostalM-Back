@@ -1,6 +1,6 @@
 # SPEC 18 — Mediciones solo con fecha para el inquilino y borrado de mediciones por el admin
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 16, SPEC 17 (medición anterior encadenada)
 > **Fecha:** 2026-12-24
 > **Objetivo:** El inquilino ve en «Mis mediciones» solo la fecha de cada carga, sin lecturas, consumo ni monto, y el admin puede borrar una medición desde `/admin/dashboard-calculator`.
@@ -18,6 +18,7 @@
 - `GET /api/auth/inquilinos/me/cargas` deja de devolver lecturas, consumo y monto de las mediciones: cada medición trae solo `_id` y `fechaRegistro`.
 - Endpoint nuevo `DELETE /api/calculos-medidor/:id`, solo para el admin.
 - En `/admin/dashboard-calculator`, una columna «Acciones» con un botón «Borrar» en cada fila y un modal de confirmación.
+- La columna «Fecha» de `/admin/dashboard-calculator` muestra la fecha como `dd/mm/aaaa`, con ceros: `10/03/2026`.
 - El borrado es definitivo: se borran el registro y sus fotos en GridFS (bucket `calculosMedidor`).
 - Se puede borrar cualquier medición: legadas sin estadía, iniciales, encadenadas, la última o una del medio.
 - Si la medición siguiente de la estadía usa la foto actual de la borrada como «foto anterior» (`medicionPrevia`), esa foto se conserva y pasa a ser la foto anterior propia de la siguiente.
@@ -99,6 +100,7 @@ Efectos sobre la cadena de la SPEC 17, sin código nuevo:
 | Mientras borra | `Borrando…` (botón deshabilitado) |
 | Error | El `message` del backend dentro del modal; el modal queda abierto y la fila se mantiene |
 | Fila de «Mis mediciones» | `24/12/2026` |
+| Columna «Fecha» del dashboard | `10/03/2026` (antes `10/3/2026`) |
 
 ## Plan de implementación
 
@@ -121,7 +123,7 @@ Efectos sobre la cadena de la SPEC 17, sin código nuevo:
 6. `medicionRow` solo con la fecha y sus tests (`inquilinoCargas.test.js`, `AppHome.test.jsx`).
 7. `deleteCalculo` en `meterRecords.js`, con tests.
 8. `BorrarMedicionModal` y su test: confirmar, cancelar, mientras borra y error del backend.
-9. Columna «Acciones» y botón «Borrar» en `DashboardCalculator.jsx`; la fila sale de la lista y las métricas se recalculan. Tests en `DashboardCalculator.test.jsx`.
+9. Columna «Acciones» y botón «Borrar» en `DashboardCalculator.jsx`; la fila sale de la lista y las métricas se recalculan. Tests en `DashboardCalculator.test.jsx`. La columna «Fecha» usa el mismo formato `dd/mm/aaaa` que el modal.
 10. e2e:
     - el admin borra una medición en `/admin/dashboard-calculator` y la fila desaparece;
     - «Cancelar» no borra nada;
@@ -141,6 +143,7 @@ Efectos sobre la cadena de la SPEC 17, sin código nuevo:
 - [ ] Las mediciones siguientes conservan su anterior, su consumo y su monto.
 - [ ] En `/admin/dashboard-calculator`, «Borrar» abre el modal con el texto de la tabla. «Cancelar» no borra. «Borrar» saca la fila y actualiza las métricas del mes. Un error del backend se muestra en el modal y la fila se mantiene.
 - [ ] Pasan los tests del backend (`npx jest`), los del frontend (`npx vitest run`) y los e2e nuevos.
+- [ ] La columna «Fecha» del dashboard muestra `10/03/2026`, no `10/3/2026`.
 - [ ] Los dos `README.md` documentan los cambios.
 
 ## Decisiones
