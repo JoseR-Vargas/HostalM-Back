@@ -43,6 +43,17 @@ export class CreateCalculoMedidorDto {
   @IsDateString({}, { message: 'Fecha de registro debe ser una fecha válida' })
   fechaRegistro: Date;
 
+  /** SPEC 17: set by the backend from the reading chain, never read from the body. */
+  @IsOptional()
+  origenAnterior?: 'inicial' | 'previa' | 'correccion';
+
+  @IsOptional()
+  medicionPrevia?: Types.ObjectId | null;
+
+  @IsOptional()
+  @IsString()
+  mes?: string;
+
   @IsOptional()
   @IsNumber()
   timestamp?: number;

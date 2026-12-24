@@ -10,12 +10,14 @@ import { CARGA, cargasApp } from '../test-utils/cargas-app-spec';
 import { CalculosMedidorController } from './calculos-medidor.controller';
 import { CalculosMedidorService } from './calculos-medidor.service';
 
-describe('CalculosMedidorController (SPEC 08)', () => {
+describe('CalculosMedidorController (SPEC 08, SPEC 17)', () => {
   let app: INestApplication<App>;
   let tenant: string;
   let admin: string;
   const calculos = {
-    create: jest.fn(),
+    registrar: jest.fn(),
+    anteriorDeEstadia: jest.fn(),
+    findOne: jest.fn(),
     getFotoAnteriorResource: jest.fn(),
     getFotoActualResource: jest.fn(),
   };
@@ -31,7 +33,7 @@ describe('CalculosMedidorController (SPEC 08)', () => {
   afterAll(() => app.close());
   beforeEach(() => {
     jest.resetAllMocks();
-    calculos.create.mockResolvedValue({ _id: 'c1' });
+    calculos.registrar.mockResolvedValue({ _id: 'c1' });
     inquilinos.estadiaParaCargar.mockResolvedValue(CARGA);
   });
 
@@ -62,7 +64,7 @@ describe('CalculosMedidorController (SPEC 08)', () => {
   it('answers 401 without a token and uploads nothing', async () => {
     const res = await upload();
     expect(res.status).toBe(401);
-    expect(calculos.create).not.toHaveBeenCalled();
+    expect(calculos.registrar).not.toHaveBeenCalled();
   });
 
   it('a tenant uploads with the identity, stay and unit of its own stay; the body identity is ignored', async () => {
@@ -73,22 +75,14 @@ describe('CalculosMedidorController (SPEC 08)', () => {
       expect.objectContaining({ sub: 'cuenta-1', role: 'inquilino' }),
       undefined,
     );
-    expect(calculos.create).toHaveBeenCalledWith(
+    // The stay, the readings as sent and the photos go to the chain (SPEC 17), which decides the rest.
+    expect(calculos.registrar).toHaveBeenCalledWith(
+      CARGA,
       expect.objectContaining({
-        nombre: 'Jennifer',
-        apellido: 'Martínez',
-        dni: '12.345.678',
-        habitacion: '4',
-        medicionAnterior: 100,
-        medicionActual: 150,
-        consumoCalculado: 50,
-        montoTotal: 12500,
-        precioKWH: 250,
-        inquilino: CARGA.inquilino,
-        unidad: CARGA.unidad,
+        medicionAnterior: '100',
+        medicionActual: '150',
       }),
-      undefined,
-      undefined,
+      { fotoAnterior: undefined, fotoActual: undefined },
     );
   });
 
@@ -123,17 +117,92 @@ describe('CalculosMedidorController (SPEC 08)', () => {
 
     expect(res.status).toBe(status);
     expect((res.body as { message: string }).message).toBe(error.message);
-    expect(calculos.create).not.toHaveBeenCalled();
+    expect(calculos.registrar).not.toHaveBeenCalled();
   });
 
-  it("keeps today's reading validation", async () => {
-    const res = await upload(tenant, { medicionActual: '90' });
+  it.each([
+    [new BadRequestException('Ingresá la medición inicial'), 400],
+    [
+      new BadRequestException(
+        'La medición actual no puede ser menor que la anterior (2.45)',
+      ),
+      400,
+    ],
+    [new ConflictException('Ya cargaste la medición de este mes'), 409],
+  ])('relays the chain error %s', async (error, status) => {
+    calculos.registrar.mockRejectedValue(error);
 
-    expect(res.status).toBe(400);
-    expect((res.body as { message: string }).message).toBe(
-      'La medición actual debe ser mayor a la medición anterior',
-    );
-    expect(calculos.create).not.toHaveBeenCalled();
+    const res = await upload(tenant);
+
+    expect(res.status).toBe(status);
+    expect((res.body as { message: string }).message).toBe(error.message);
+  });
+
+  describe('GET /calculos-medidor/anterior (SPEC 17)', () => {
+    const ANTERIOR = {
+      inicial: false,
+      medicionAnterior: 2.45,
+      origen: 'previa',
+      fecha: '2026-12-20T14:03:00.000Z',
+      medicionPrevia: 'm1',
+      yaCargoEsteMes: false,
+    };
+
+    it('answers the anterior of the tenant’s own stay, without internal ids', async () => {
+      calculos.anteriorDeEstadia.mockResolvedValue(ANTERIOR);
+      const res = await request(app.getHttpServer())
+        .get('/calculos-medidor/anterior?inquilinoId=otra')
+        .set('Authorization', tenant);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        success: true,
+        data: {
+          inicial: false,
+          medicionAnterior: 2.45,
+          origen: 'previa',
+          fecha: '2026-12-20T14:03:00.000Z',
+          yaCargoEsteMes: false,
+        },
+      });
+      expect(inquilinos.estadiaParaCargar).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'inquilino' }),
+        'otra',
+      );
+      expect(calculos.anteriorDeEstadia).toHaveBeenCalledWith(CARGA);
+      expect(calculos.findOne).not.toHaveBeenCalled();
+    });
+
+    it('an admin asks for the stay in inquilinoId', async () => {
+      calculos.anteriorDeEstadia.mockResolvedValue(ANTERIOR);
+      const res = await request(app.getHttpServer())
+        .get('/calculos-medidor/anterior?inquilinoId=estadia-1')
+        .set('Authorization', admin);
+
+      expect(res.status).toBe(200);
+      expect(inquilinos.estadiaParaCargar).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'admin' }),
+        'estadia-1',
+      );
+    });
+
+    it('answers 401 without a token and relays the stay errors', async () => {
+      expect(
+        (await request(app.getHttpServer()).get('/calculos-medidor/anterior'))
+          .status,
+      ).toBe(401);
+
+      inquilinos.estadiaParaCargar.mockRejectedValue(
+        new BadRequestException('Elegí el inquilino'),
+      );
+      const res = await request(app.getHttpServer())
+        .get('/calculos-medidor/anterior')
+        .set('Authorization', admin);
+      expect(res.status).toBe(400);
+      expect((res.body as { message: string }).message).toBe(
+        'Elegí el inquilino',
+      );
+    });
   });
 
   it.each([
