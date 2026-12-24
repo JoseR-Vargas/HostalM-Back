@@ -53,7 +53,7 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
     service = moduleRef.get(InquilinosService);
   });
 
-  it('reads the 10 newest records of the current confirmed stay, with only the listed fields', async () => {
+  it('reads the 10 newest records of the current confirmed stay; a reading carries only its date (SPEC 18)', async () => {
     inquilinoModel.findOne.mockReturnValue(
       lean({ _id: ESTADIA, unidad: UNIDAD, fechaSalida: null }),
     );
@@ -79,7 +79,13 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
 
     await expect(
       service.cargasDeEstadia('12345678', 'ana@x.com'),
-    ).resolves.toEqual({ mediciones: [medicion], vouchers: [voucher] });
+    ).resolves.toEqual({
+      // SPEC 18: no readings, consumption or amount reach the tenant, even if the query returned them.
+      mediciones: [
+        { _id: medicion._id, fechaRegistro: medicion.fechaRegistro },
+      ],
+      vouchers: [voucher],
+    });
 
     expect(inquilinoModel.findOne).toHaveBeenCalledWith({
       dniNormalizado: '12345678',
@@ -87,9 +93,7 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
       fechaSalida: null,
     });
     expect(calculoModel.find).toHaveBeenCalledWith({ inquilino: ESTADIA });
-    expect(qm.select).toHaveBeenCalledWith(
-      'fechaRegistro medicionAnterior medicionActual consumoCalculado montoTotal',
-    );
+    expect(qm.select).toHaveBeenCalledWith('fechaRegistro');
     expect(qm.sort).toHaveBeenCalledWith({ fechaRegistro: -1, _id: -1 });
     expect(qm.limit).toHaveBeenCalledWith(10);
     expect(voucherModel.find).toHaveBeenCalledWith({ inquilino: ESTADIA });
