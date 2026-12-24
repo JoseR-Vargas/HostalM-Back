@@ -22,8 +22,16 @@ import {
   LiberarInquilinoDto,
   UpdateInquilinoDto,
 } from './dto/inquilino.dto';
+import {
+  borrarContrato,
+  guardarContrato,
+  leerContrato,
+  nombreContrato,
+} from './contratos.storage';
 import { dateToFecha, fechaToDate, hoy } from './fechas';
 import {
+  ContratoResumen,
+  contratoResumen,
   Inquilino,
   LecturaCorregida,
   normalizarDni,
@@ -45,6 +53,16 @@ export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
 const SIN_CUENTA = 'El inquilino no tiene cuenta';
 const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
 const SIN_UNIDAD_PARA_CARGAR = 'Necesitás una unidad asignada para cargar';
+const VENCIMIENTO_ANTERIOR =
+  'El vencimiento del contrato debe ser posterior a la fecha de registro';
+const SIN_CONTRATO = 'Todavía no hay contrato cargado';
+
+/** A contract ready to send (SPEC 17). */
+export interface ContratoPdf {
+  pdf: Buffer;
+  nombre: string;
+}
+
 /** Length of the reason of a meter-reading correction (SPEC 17). */
 const MIN_MOTIVO = 3;
 const MAX_MOTIVO = 200;
@@ -83,6 +101,9 @@ export interface InquilinoListado {
   unidad: UnidadResumen | null;
   estado: EstadoInquilino;
   tieneCuenta: boolean;
+  /** SPEC 17: `YYYY-MM-DD` or `null`. */
+  fechaVencimientoContrato: string | null;
+  contrato: ContratoResumen | null;
 }
 
 /** Who uploads a meter reading or a voucher: the JWT payload. */
@@ -147,6 +168,9 @@ export interface PerfilInquilino {
   sede: SedeResumen | null;
   unidad: UnidadResumen | null;
   fechaEntrada: string | null;
+  /** SPEC 17: `YYYY-MM-DD` or `null`. */
+  fechaVencimientoContrato: string | null;
+  contrato: ContratoResumen | null;
 }
 
 /** A stay created with its sede: pending without `unidadId`, confirmed with it. */
@@ -173,6 +197,9 @@ const unidadResumen = (unidad?: LeanUnidad | null): UnidadResumen | null =>
       }
     : null;
 
+const fechaOpcional = (date?: Date | null): string | null =>
+  date ? dateToFecha(date) : null;
+
 const cuentaKey = (dniNormalizado: string, email: string) =>
   `${dniNormalizado}|${email}`;
 
@@ -198,6 +225,16 @@ function checkDni(dni: string): string {
 
 function checkEmails(email: string, email2?: string): void {
   if (email2 && email2 === email) throw new BadRequestException(EMAILS_IGUALES);
+}
+
+/** SPEC 17: the contract expiry, when set, is strictly later than the registration date. */
+function checkVencimiento(
+  fechaEntrada: Date,
+  fechaVencimientoContrato?: Date | null,
+): void {
+  if (fechaVencimientoContrato && fechaVencimientoContrato <= fechaEntrada) {
+    throw new BadRequestException(VENCIMIENTO_ANTERIOR);
+  }
 }
 
 /** Translates the partial unique indexes into the 409 messages of the spec. */
@@ -308,6 +345,8 @@ export class InquilinosService {
       ),
       estado: e.unidad ? 'confirmado' : 'pendiente',
       tieneCuenta: vinculadas.has(cuentaKey(e.dniNormalizado, e.email)),
+      fechaVencimientoContrato: fechaOpcional(e.fechaVencimientoContrato),
+      contrato: contratoResumen(e.contrato),
     }));
   }
 
@@ -334,6 +373,8 @@ export class InquilinosService {
         sede: null,
         unidad: null,
         fechaEntrada: null,
+        fechaVencimientoContrato: null,
+        contrato: null,
       };
     }
 
@@ -354,6 +395,8 @@ export class InquilinosService {
       sede: sedeResumen(sede),
       unidad: unidadResumen(unidad),
       fechaEntrada: dateToFecha(vigente.fechaEntrada),
+      fechaVencimientoContrato: fechaOpcional(vigente.fechaVencimientoContrato),
+      contrato: contratoResumen(vigente.contrato),
     };
   }
 
@@ -469,6 +512,16 @@ export class InquilinosService {
     if (dto.fechaEntrada !== undefined) {
       inquilino.fechaEntrada = fechaToDate(dto.fechaEntrada);
     }
+    if (dto.fechaVencimientoContrato !== undefined) {
+      inquilino.fechaVencimientoContrato =
+        dto.fechaVencimientoContrato === null
+          ? null
+          : fechaToDate(dto.fechaVencimientoContrato);
+    }
+    checkVencimiento(
+      inquilino.fechaEntrada,
+      inquilino.fechaVencimientoContrato,
+    );
     checkEmails(inquilino.email, inquilino.email2);
     const cuenta = await this.cuentaParaCambios(
       dniAnterior,
@@ -698,6 +751,20 @@ export class InquilinosService {
   async borrar(id: string): Promise<BorradoInquilino> {
     const inquilino = await this.vigente(id);
     const dniNormalizado = inquilino.dniNormalizado;
+    // SPEC 17: the contract PDFs of every stay about to be deleted go first, so a failure leaves
+    // the stays listed and the same call can finish (a file that is already gone is not an error).
+    const conContrato = await this.inquilinoModel
+      .find(
+        dniNormalizado
+          ? { dniNormalizado, contrato: { $ne: null } }
+          : { _id: inquilino._id, contrato: { $ne: null } },
+        { contrato: 1 },
+      )
+      .lean<Pick<Inquilino, 'contrato'>[]>();
+    for (const { contrato } of conContrato) {
+      if (contrato)
+        await borrarContrato(this.inquilinoModel.db, contrato.fileId);
+    }
     let cuentaBorrada = false;
     let estadiasAnteriores = 0;
     // Without a DNI only the current stay goes: mongoose drops an undefined filter key, and the
@@ -719,6 +786,84 @@ export class InquilinosService {
       estadiasBorradas: estadiasAnteriores + vigente.deletedCount,
       cuentaBorrada,
     };
+  }
+
+  /**
+   * Stores the contract PDF of a current stay, pending or confirmed (SPEC 17). A previous PDF is
+   * replaced: the new file is uploaded, the stay saved and only then the old file deleted, so a
+   * failed upload keeps the tenant's contract. A failure deleting the old file is only logged.
+   */
+  async subirContrato(id: string, pdf: Buffer): Promise<ContratoResumen> {
+    const inquilino = await this.vigente(id);
+    const connection = this.inquilinoModel.db;
+    const anterior = inquilino.contrato?.fileId;
+
+    const fileId = await guardarContrato(
+      connection,
+      pdf,
+      inquilino.dniNormalizado,
+    );
+    inquilino.contrato = { fileId, tamano: pdf.length, subidoEn: new Date() };
+    try {
+      await inquilino.save();
+    } catch (error) {
+      // The stay still points to the previous file; the new one is removed (or logged).
+      await this.borrarArchivoHuerfano(fileId);
+      throw error;
+    }
+    if (anterior) await this.borrarArchivoHuerfano(anterior);
+    return { tamano: pdf.length, subidoEn: inquilino.contrato.subidoEn };
+  }
+
+  /** The contract PDF of a current stay, for the admin (SPEC 17). */
+  async contratoDeEstadia(id: string): Promise<ContratoPdf> {
+    return this.leerContratoDe(await this.vigente(id));
+  }
+
+  /** Clears the contract of a current stay and deletes its file (SPEC 17); the expiry stays. */
+  async borrarContratoDeEstadia(id: string): Promise<void> {
+    const inquilino = await this.vigente(id);
+    const anterior = inquilino.contrato?.fileId;
+    if (!anterior) throw new NotFoundException(SIN_CONTRATO);
+    inquilino.contrato = null;
+    await inquilino.save();
+    await this.borrarArchivoHuerfano(anterior);
+  }
+
+  /** The contract PDF of the tenant's current stay, found like the profile (SPEC 17). */
+  async contratoDeCuenta(
+    dniNormalizado: string,
+    email: string,
+  ): Promise<ContratoPdf> {
+    const vigente = await this.inquilinoModel
+      .findOne({ dniNormalizado, email, fechaSalida: null })
+      .lean<InquilinoVigente | null>();
+    if (!vigente) throw new NotFoundException(SIN_CONTRATO);
+    return this.leerContratoDe(vigente);
+  }
+
+  private async leerContratoDe(
+    estadia: Pick<Inquilino, 'contrato' | 'dniNormalizado'>,
+  ): Promise<ContratoPdf> {
+    if (!estadia.contrato) throw new NotFoundException(SIN_CONTRATO);
+    const pdf = await leerContrato(
+      this.inquilinoModel.db,
+      estadia.contrato.fileId,
+    );
+    if (!pdf) throw new NotFoundException(SIN_CONTRATO);
+    return { pdf, nombre: nombreContrato(estadia.dniNormalizado) };
+  }
+
+  /** Deletes a file the stay no longer references; a failure leaves an orphan in the log. */
+  private async borrarArchivoHuerfano(fileId: Types.ObjectId): Promise<void> {
+    try {
+      await borrarContrato(this.inquilinoModel.db, fileId);
+    } catch (error) {
+      this.logger.error(
+        `No se pudo borrar el contrato ${String(fileId)} del bucket contratos`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   /** Current stays (one per occupied unit). */

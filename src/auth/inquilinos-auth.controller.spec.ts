@@ -1,6 +1,7 @@
 import {
   ConflictException,
   INestApplication,
+  NotFoundException,
   UnauthorizedException,
   ValidationPipe,
 } from '@nestjs/common';
@@ -34,6 +35,7 @@ describe('InquilinosAuthController', () => {
     login: jest.fn(),
     perfil: jest.fn(),
     cargas: jest.fn(),
+    contrato: jest.fn(),
   };
   const google = { login: jest.fn(), registrar: jest.fn() };
   const body = (res: request.Response) =>
@@ -284,6 +286,74 @@ describe('InquilinosAuthController', () => {
         data,
       });
       expect(auth.cargas).toHaveBeenCalledWith('u1');
+    });
+  });
+
+  describe('GET /auth/inquilinos/me/contrato (SPEC 17)', () => {
+    const ruta = '/auth/inquilinos/me/contrato';
+    const inquilino = () =>
+      `Bearer ${jwt.sign({ sub: 'u1', role: 'inquilino' })}`;
+
+    it('answers 401 without a token', async () => {
+      expect((await server().get(ruta)).status).toBe(401);
+      expect(auth.contrato).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to an admin token', async () => {
+      const res = await server()
+        .get(ruta)
+        .set(
+          'Authorization',
+          `Bearer ${jwt.sign({ sub: 'a1', role: 'admin' })}`,
+        );
+      expect(res.status).toBe(403);
+      expect(body(res).message).toBe('No tenés permiso para esta acción');
+      expect(auth.contrato).not.toHaveBeenCalled();
+    });
+
+    it('relays the 401 of an inactive account and the 404 without contract', async () => {
+      auth.contrato
+        .mockRejectedValueOnce(
+          new UnauthorizedException('Invalid or expired token'),
+        )
+        .mockRejectedValueOnce(
+          new NotFoundException('Todavía no hay contrato cargado'),
+        );
+
+      const inactiva = await server()
+        .get(ruta)
+        .set('Authorization', inquilino());
+      const sinContrato = await server()
+        .get(ruta)
+        .set('Authorization', inquilino());
+
+      expect(inactiva.status).toBe(401);
+      expect(sinContrato.status).toBe(404);
+      expect(body(sinContrato).message).toBe('Todavía no hay contrato cargado');
+    });
+
+    it('sends the PDF of the tenant in the token, inline and no-store', async () => {
+      const pdf = Buffer.from('%PDF-1.4 contrato');
+      auth.contrato.mockResolvedValue({ pdf, nombre: 'contrato-12345678.pdf' });
+
+      const res = await server()
+        .get(ruta)
+        .set('Authorization', inquilino())
+        .buffer(true)
+        .parse((response, callback) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => callback(null, Buffer.concat(chunks)));
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toBe(
+        'inline; filename="contrato-12345678.pdf"',
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body).toEqual(pdf);
+      expect(auth.contrato).toHaveBeenCalledWith('u1');
     });
   });
 });
