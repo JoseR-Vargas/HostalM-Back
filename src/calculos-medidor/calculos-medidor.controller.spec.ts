@@ -10,7 +10,7 @@ import { CARGA, cargasApp } from '../test-utils/cargas-app-spec';
 import { CalculosMedidorController } from './calculos-medidor.controller';
 import { CalculosMedidorService } from './calculos-medidor.service';
 
-describe('CalculosMedidorController (SPEC 08, SPEC 17)', () => {
+describe('CalculosMedidorController (SPEC 08, SPEC 17, SPEC 18)', () => {
   let app: INestApplication<App>;
   let tenant: string;
   let admin: string;
@@ -20,6 +20,7 @@ describe('CalculosMedidorController (SPEC 08, SPEC 17)', () => {
     findOne: jest.fn(),
     getFotoAnteriorResource: jest.fn(),
     getFotoActualResource: jest.fn(),
+    borrar: jest.fn(),
   };
   const inquilinos = { estadiaParaCargar: jest.fn() };
 
@@ -233,5 +234,53 @@ describe('CalculosMedidorController (SPEC 08, SPEC 17)', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('private, no-store');
+  });
+
+  describe('DELETE /calculos-medidor/:id (SPEC 18)', () => {
+    const ID = '6b2d30624cc2f72225c9a200';
+    const borrar = (token?: string, id = ID) => {
+      const req = request(app.getHttpServer()).delete(
+        `/calculos-medidor/${id}`,
+      );
+      if (token) req.set('Authorization', token);
+      return req;
+    };
+    const message = (res: request.Response) =>
+      (res.body as { message: string }).message;
+
+    it('an admin deletes the reading: 200 Medición borrada', async () => {
+      calculos.borrar.mockResolvedValue(undefined);
+
+      const res = await borrar(admin);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ success: true, message: 'Medición borrada' });
+      expect(calculos.borrar).toHaveBeenCalledWith(ID);
+    });
+
+    it('answers 401 without a token and 403 for a tenant, deleting nothing', async () => {
+      expect((await borrar()).status).toBe(401);
+      expect((await borrar(tenant)).status).toBe(403);
+      expect(calculos.borrar).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 Id inválido for an invalid id', async () => {
+      const res = await borrar(admin, 'nope');
+
+      expect(res.status).toBe(400);
+      expect(message(res)).toBe('Id inválido');
+      expect(calculos.borrar).not.toHaveBeenCalled();
+    });
+
+    it('relays 404 Medición no encontrada', async () => {
+      calculos.borrar.mockRejectedValue(
+        new NotFoundException('Medición no encontrada'),
+      );
+
+      const res = await borrar(admin);
+
+      expect(res.status).toBe(404);
+      expect(message(res)).toBe('Medición no encontrada');
+    });
   });
 });

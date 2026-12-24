@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel, InjectConnection } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
@@ -56,6 +61,15 @@ export interface EntradaMedicion {
 }
 
 const YA_CARGO_ESTE_MES = 'Ya cargaste la medición de este mes';
+const MEDICION_NO_ENCONTRADA = 'Medición no encontrada';
+
+/** What `borrar` needs of the reading it deletes (SPEC 18). */
+interface MedicionABorrar {
+  _id: Types.ObjectId;
+  fotoAnteriorFileId?: Types.ObjectId;
+  fotoActualFileId?: Types.ObjectId;
+  fotoActualData?: FotoMetadata;
+}
 
 /**
  * Readings of the stay in the Argentina month of `ahora`. SPEC 08 readings have no `mes`, so they
@@ -465,6 +479,59 @@ export class CalculosMedidorService {
       };
     }
     return null;
+  }
+
+  /**
+   * SPEC 18: deletes a reading for good, with its own photos. The next reading of the chain that
+   * uses its current photo as anterior (`medicionPrevia`) keeps that photo as its own anterior one.
+   * The later readings keep their anterior, consumption and amount.
+   */
+  async borrar(id: string): Promise<void> {
+    const calculo = await this.calculoMedidorModel
+      .findById(id)
+      .select('fotoAnteriorFileId fotoActualFileId fotoActualData')
+      .lean<MedicionABorrar | null>();
+    if (!calculo) throw new NotFoundException(MEDICION_NO_ENCONTRADA);
+
+    // Before the document goes away, so the next reading never points to a missing one.
+    const traspaso: Record<string, unknown> = { medicionPrevia: null };
+    if (calculo.fotoActualFileId) {
+      traspaso.fotoAnteriorFileId = calculo.fotoActualFileId;
+    }
+    if (calculo.fotoActualData) {
+      traspaso.fotoAnteriorData = calculo.fotoActualData;
+    }
+    const { matchedCount } = await this.calculoMedidorModel.updateOne(
+      { medicionPrevia: calculo._id },
+      { $set: traspaso },
+    );
+
+    await this.calculoMedidorModel.deleteOne({ _id: calculo._id });
+
+    const archivos = [calculo.fotoAnteriorFileId];
+    if (!matchedCount) archivos.push(calculo.fotoActualFileId);
+    for (const fileId of archivos) {
+      if (fileId) await this.borrarArchivo(fileId);
+    }
+  }
+
+  /** Best effort: the document is already gone, so a failure only leaves a logged orphan file. */
+  private async borrarArchivo(fileId: Types.ObjectId): Promise<void> {
+    try {
+      await this.getBucket().delete(fileId);
+    } catch (error) {
+      // Already gone: nothing left to delete.
+      if (
+        error instanceof Error &&
+        error.message.startsWith('File not found')
+      ) {
+        return;
+      }
+      this.logger.error(
+        `No se pudo borrar la foto ${fileId.toString()} del bucket calculosMedidor`,
+        error,
+      );
+    }
   }
 
   /**

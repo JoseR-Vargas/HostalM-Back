@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Body,
@@ -26,6 +27,7 @@ import {
   UsuarioCarga,
 } from '../inquilinos/inquilinos.service';
 import type { MemoryUploadedFile } from '../common/uploaded-file';
+import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 
 /** Multipart text fields of POST /calculos-medidor. */
 interface CrearCalculoBody {
@@ -191,6 +193,13 @@ export class CalculosMedidorController {
       success: true,
       data: calculo,
     };
+  }
+
+  /** SPEC 18: an admin deletes a reading for good, with its own photos. */
+  @Delete(':id')
+  async borrar(@Param('id', ParseObjectIdPipe) id: string) {
+    await this.calculosMedidorService.borrar(id);
+    return { success: true, message: 'Medición borrada' };
   }
 
   /**
