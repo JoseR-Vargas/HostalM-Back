@@ -269,7 +269,7 @@ describe('InquilinosAuthController', () => {
 
     it('returns both lists of the tenant in the token', async () => {
       const data = {
-        mediciones: [{ _id: 'm1', montoTotal: 12500 }],
+        mediciones: [{ _id: 'm1', fechaRegistro: '2026-12-20T14:03:00.000Z' }],
         vouchers: [{ _id: 'v1', estado: 'pendiente' }],
       };
       auth.cargas.mockResolvedValue(data);

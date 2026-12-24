@@ -62,6 +62,7 @@ const ADMIN_ENDPOINTS = [
   ['get', '/calculos-medidor/estadisticas/habitacion/3'],
   ['get', `/calculos-medidor/${ID}/foto-anterior`],
   ['get', `/calculos-medidor/${ID}/foto-actual`],
+  ['delete', `/calculos-medidor/${ID}`],
   ['get', '/vouchers'],
   ['get', '/vouchers/dni/123'],
   ['get', '/vouchers/habitacion/3'],

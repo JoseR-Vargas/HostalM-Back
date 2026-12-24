@@ -131,14 +131,13 @@ export interface BorradoInquilino {
   cuentaBorrada: boolean;
 }
 
-/** One row of the tenant's meter-reading history (SPEC 16). */
+/**
+ * One row of the tenant's meter-reading history (SPEC 16). SPEC 18: only when it was uploaded; no
+ * readings, consumption or amount.
+ */
 export interface MedicionDeEstadia {
   _id: Types.ObjectId;
   fechaRegistro: Date;
-  medicionAnterior: number;
-  medicionActual: number;
-  consumoCalculado: number;
-  montoTotal: number;
 }
 
 /** One row of the tenant's voucher history (SPEC 16). */
@@ -419,9 +418,7 @@ export class InquilinosService {
     const [mediciones, vouchers] = await Promise.all([
       this.calculoModel
         .find({ inquilino: vigente._id })
-        .select(
-          'fechaRegistro medicionAnterior medicionActual consumoCalculado montoTotal',
-        )
+        .select('fechaRegistro')
         .sort({ fechaRegistro: -1, _id: -1 })
         .limit(CARGAS_POR_LISTA)
         .lean<MedicionDeEstadia[]>(),
@@ -432,7 +429,14 @@ export class InquilinosService {
         .limit(CARGAS_POR_LISTA)
         .lean<VoucherDeEstadia[]>(),
     ]);
-    return { mediciones, vouchers };
+    return {
+      // Only the listed fields, whatever the query returns.
+      mediciones: mediciones.map(({ _id, fechaRegistro }) => ({
+        _id,
+        fechaRegistro,
+      })),
+      vouchers,
+    };
   }
 
   async resetearPassword(id: string): Promise<{ passwordTemporal: string }> {
