@@ -147,6 +147,28 @@ describe('CalculosMedidorService.borrar (SPEC 18)', () => {
     expect(bucket.delete.mock.calls).toEqual([[FOTO_ANTERIOR]]);
   });
 
+  it('deletes a legacy reading with only buffered photos without touching GridFS', async () => {
+    existe({
+      fotoActualData: { ...FOTO_ACTUAL_DATA, data: Buffer.from('jpg') },
+    });
+
+    await service.borrar(ID.toString());
+
+    expect(model.deleteOne).toHaveBeenCalledWith({ _id: ID });
+    expect(bucket.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes both files of a reading that was handed its anterior photo earlier, with no next reading', async () => {
+    existe({
+      fotoAnteriorFileId: FOTO_ANTERIOR,
+      fotoActualFileId: FOTO_ACTUAL,
+    });
+
+    await service.borrar(ID.toString());
+
+    expect(bucket.delete.mock.calls).toEqual([[FOTO_ANTERIOR], [FOTO_ACTUAL]]);
+  });
+
   it('treats a file already gone from GridFS as deleted', async () => {
     existe({ fotoActualFileId: FOTO_ACTUAL });
     bucket.delete.mockRejectedValue(

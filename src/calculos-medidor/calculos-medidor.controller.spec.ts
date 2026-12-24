@@ -264,13 +264,16 @@ describe('CalculosMedidorController (SPEC 08, SPEC 17, SPEC 18)', () => {
       expect(calculos.borrar).not.toHaveBeenCalled();
     });
 
-    it('answers 400 Id inválido for an invalid id', async () => {
-      const res = await borrar(admin, 'nope');
+    it.each([['nope'], ['aaaaaaaaaaaa']])(
+      'answers 400 Id inválido for the invalid id %s',
+      async (id) => {
+        const res = await borrar(admin, id);
 
-      expect(res.status).toBe(400);
-      expect(message(res)).toBe('Id inválido');
-      expect(calculos.borrar).not.toHaveBeenCalled();
-    });
+        expect(res.status).toBe(400);
+        expect(message(res)).toBe('Id inválido');
+        expect(calculos.borrar).not.toHaveBeenCalled();
+      },
+    );
 
     it('relays 404 Medición no encontrada', async () => {
       calculos.borrar.mockRejectedValue(

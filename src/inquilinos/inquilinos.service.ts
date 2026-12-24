@@ -131,8 +131,10 @@ export interface BorradoInquilino {
   cuentaBorrada: boolean;
 }
 
-/** One row of the tenant's meter-reading history (SPEC 16). */
-/** SPEC 18: the tenant sees only when it uploaded a reading; no readings, consumption or amount. */
+/**
+ * One row of the tenant's meter-reading history (SPEC 16). SPEC 18: only when it was uploaded; no
+ * readings, consumption or amount.
+ */
 export interface MedicionDeEstadia {
   _id: Types.ObjectId;
   fechaRegistro: Date;
