@@ -1,6 +1,6 @@
 # SPEC 17 — Contrato digital del inquilino
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 03, SPEC 05, SPEC 06, SPEC 08
 > **Fecha:** 2026-12-23
 > **Objetivo:** El admin carga desde `/admin/inquilinos` el contrato en PDF y la fecha de vencimiento de cada estadía, y el inquilino los ve en «Mi perfil», donde puede leer y descargar el contrato.
