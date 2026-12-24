@@ -24,6 +24,8 @@ import {
 } from './dto/inquilino.dto';
 import { dateToFecha, fechaToDate, hoy } from './fechas';
 import {
+  ContratoResumen,
+  contratoResumen,
   Inquilino,
   normalizarDni,
   UNIDAD_INDEX_FILTER,
@@ -44,7 +46,8 @@ export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
 const SIN_CUENTA = 'El inquilino no tiene cuenta';
 const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
 const SIN_UNIDAD_PARA_CARGAR = 'Necesitás una unidad asignada para cargar';
-
+const VENCIMIENTO_ANTERIOR =
+  'El vencimiento del contrato debe ser posterior a la fecha de registro';
 /** Temporary passwords: no look-alike characters (0/O, 1/l/I). */
 const PASSWORD_ALFABETO =
   'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
@@ -79,6 +82,9 @@ export interface InquilinoListado {
   unidad: UnidadResumen | null;
   estado: EstadoInquilino;
   tieneCuenta: boolean;
+  /** SPEC 17: `YYYY-MM-DD` or `null`. */
+  fechaVencimientoContrato: string | null;
+  contrato: ContratoResumen | null;
 }
 
 /** Who uploads a meter reading or a voucher: the JWT payload. */
@@ -141,6 +147,9 @@ export interface PerfilInquilino {
   sede: SedeResumen | null;
   unidad: UnidadResumen | null;
   fechaEntrada: string | null;
+  /** SPEC 17: `YYYY-MM-DD` or `null`. */
+  fechaVencimientoContrato: string | null;
+  contrato: ContratoResumen | null;
 }
 
 /** A stay created with its sede: pending without `unidadId`, confirmed with it. */
@@ -167,6 +176,9 @@ const unidadResumen = (unidad?: LeanUnidad | null): UnidadResumen | null =>
       }
     : null;
 
+const fechaOpcional = (date?: Date | null): string | null =>
+  date ? dateToFecha(date) : null;
+
 const cuentaKey = (dniNormalizado: string, email: string) =>
   `${dniNormalizado}|${email}`;
 
@@ -192,6 +204,16 @@ function checkDni(dni: string): string {
 
 function checkEmails(email: string, email2?: string): void {
   if (email2 && email2 === email) throw new BadRequestException(EMAILS_IGUALES);
+}
+
+/** SPEC 17: the contract expiry, when set, is strictly later than the registration date. */
+function checkVencimiento(
+  fechaEntrada: Date,
+  fechaVencimientoContrato?: Date | null,
+): void {
+  if (fechaVencimientoContrato && fechaVencimientoContrato <= fechaEntrada) {
+    throw new BadRequestException(VENCIMIENTO_ANTERIOR);
+  }
 }
 
 /** Translates the partial unique indexes into the 409 messages of the spec. */
@@ -302,6 +324,8 @@ export class InquilinosService {
       ),
       estado: e.unidad ? 'confirmado' : 'pendiente',
       tieneCuenta: vinculadas.has(cuentaKey(e.dniNormalizado, e.email)),
+      fechaVencimientoContrato: fechaOpcional(e.fechaVencimientoContrato),
+      contrato: contratoResumen(e.contrato),
     }));
   }
 
@@ -328,6 +352,8 @@ export class InquilinosService {
         sede: null,
         unidad: null,
         fechaEntrada: null,
+        fechaVencimientoContrato: null,
+        contrato: null,
       };
     }
 
@@ -348,6 +374,8 @@ export class InquilinosService {
       sede: sedeResumen(sede),
       unidad: unidadResumen(unidad),
       fechaEntrada: dateToFecha(vigente.fechaEntrada),
+      fechaVencimientoContrato: fechaOpcional(vigente.fechaVencimientoContrato),
+      contrato: contratoResumen(vigente.contrato),
     };
   }
 
@@ -463,6 +491,16 @@ export class InquilinosService {
     if (dto.fechaEntrada !== undefined) {
       inquilino.fechaEntrada = fechaToDate(dto.fechaEntrada);
     }
+    if (dto.fechaVencimientoContrato !== undefined) {
+      inquilino.fechaVencimientoContrato =
+        dto.fechaVencimientoContrato === null
+          ? null
+          : fechaToDate(dto.fechaVencimientoContrato);
+    }
+    checkVencimiento(
+      inquilino.fechaEntrada,
+      inquilino.fechaVencimientoContrato,
+    );
     checkEmails(inquilino.email, inquilino.email2);
     const cuenta = await this.cuentaParaCambios(
       dniAnterior,

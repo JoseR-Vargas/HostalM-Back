@@ -242,6 +242,50 @@ describe('InquilinosController', () => {
       expect(ended.status).toBe(409);
       expect(body(ended).message).toBe('La estadía ya terminó');
     });
+
+    it.each([['2027-12-01'], [null]])(
+      'passes the contract expiry %j to the service (SPEC 17)',
+      async (fechaVencimientoContrato) => {
+        service.actualizar.mockResolvedValue({ _id: ID });
+
+        const res = await request(app.getHttpServer())
+          .patch(`/inquilinos/${ID}`)
+          .set(auth())
+          .send({ fechaVencimientoContrato });
+
+        expect(res.status).toBe(200);
+        expect(service.actualizar).toHaveBeenCalledWith(ID, {
+          fechaVencimientoContrato,
+        });
+      },
+    );
+
+    it.each([['01/12/2027'], ['2027-02-30'], [''], [20271201]])(
+      'answers 400 for the contract expiry %j (SPEC 17)',
+      async (fechaVencimientoContrato) => {
+        const res = await request(app.getHttpServer())
+          .patch(`/inquilinos/${ID}`)
+          .set(auth())
+          .send({ fechaVencimientoContrato });
+
+        expect(res.status).toBe(400);
+        expect(service.actualizar).not.toHaveBeenCalled();
+      },
+    );
+
+    it('relays the 400 for an expiry not later than the registration date (SPEC 17)', async () => {
+      const message =
+        'El vencimiento del contrato debe ser posterior a la fecha de registro';
+      service.actualizar.mockRejectedValue(new BadRequestException(message));
+
+      const res = await request(app.getHttpServer())
+        .patch(`/inquilinos/${ID}`)
+        .set(auth())
+        .send({ fechaVencimientoContrato: '2026-01-01' });
+
+      expect(res.status).toBe(400);
+      expect(body(res).message).toBe(message);
+    });
   });
 
   describe('POST /inquilinos/:id/liberar', () => {

@@ -107,6 +107,13 @@ export class UpdateInquilinoDto {
   @Validate(FechaConstraint)
   fechaEntrada?: string;
 
+  /** SPEC 17: a date later than `fechaEntrada`, or `null` to clear it. */
+  @ValidateIf(
+    (_object: object, value: unknown) => value !== undefined && value !== null,
+  )
+  @Validate(FechaConstraint)
+  fechaVencimientoContrato?: string | null;
+
   /** Only while the tenant is pending (no unit). */
   @IfPresent()
   @IsMongoId({ message: 'La sede no es válida' })

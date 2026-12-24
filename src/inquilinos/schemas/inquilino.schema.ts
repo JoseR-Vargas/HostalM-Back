@@ -3,6 +3,41 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type InquilinoDocument = HydratedDocument<Inquilino>;
 
+/** The stay's contract PDF (SPEC 17); the bytes live in the `contratos` GridFS bucket. */
+@Schema({ _id: false })
+export class Contrato {
+  /** `_id` of the file in GridFS. Never returned by the API. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true })
+  fileId: Types.ObjectId;
+
+  /** Size in bytes. */
+  @Prop({ type: Number, required: true })
+  tamano: number;
+
+  @Prop({ type: Date, required: true })
+  subidoEn: Date;
+}
+
+export const ContratoSchema = SchemaFactory.createForClass(Contrato);
+// The GridFS id never leaves the API, also when a whole stay document is returned (PATCH, liberar).
+ContratoSchema.set('toJSON', {
+  transform: (_doc, ret: Partial<Contrato>) => {
+    delete ret.fileId;
+    return ret;
+  },
+});
+
+/** What the API shows of a contract: never its `fileId`. */
+export interface ContratoResumen {
+  tamano: number;
+  subidoEn: Date;
+}
+
+export const contratoResumen = (
+  contrato?: Contrato | null,
+): ContratoResumen | null =>
+  contrato ? { tamano: contrato.tamano, subidoEn: contrato.subidoEn } : null;
+
 /** One record per stay: a tenant is current while `fechaSalida` is null. */
 @Schema({ timestamps: true, collection: 'inquilinos' })
 export class Inquilino {
@@ -45,6 +80,14 @@ export class Inquilino {
 
   @Prop({ type: Date, default: null })
   fechaSalida: Date | null;
+
+  /** Optional (SPEC 17). Must be later than `fechaEntrada`. */
+  @Prop({ type: Date, default: null })
+  fechaVencimientoContrato: Date | null;
+
+  /** The contract PDF (SPEC 17); `null` while nothing was uploaded. */
+  @Prop({ type: ContratoSchema, default: null })
+  contrato: Contrato | null;
 }
 
 export const InquilinoSchema = SchemaFactory.createForClass(Inquilino);

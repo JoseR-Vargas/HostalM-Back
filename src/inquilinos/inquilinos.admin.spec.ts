@@ -252,6 +252,8 @@ describe('InquilinosService (SPEC 05)', () => {
           unidad: null,
           estado: 'pendiente',
           tieneCuenta: true,
+          fechaVencimientoContrato: null,
+          contrato: null,
         },
         {
           _id: 'i2',
@@ -265,6 +267,8 @@ describe('InquilinosService (SPEC 05)', () => {
           unidad: { _id: UNIDAD, tipo: 'habitacion', identificador: '4' },
           estado: 'confirmado',
           tieneCuenta: false,
+          fechaVencimientoContrato: null,
+          contrato: null,
         },
       ]);
       expect(inquilinoModel.find).toHaveBeenCalledWith({ fechaSalida: null });
@@ -673,6 +677,8 @@ describe('InquilinosService (SPEC 05)', () => {
         sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
         unidad: null,
         fechaEntrada: '2026-12-22',
+        fechaVencimientoContrato: null,
+        contrato: null,
       });
       expect(inquilinoModel.findOne).toHaveBeenCalledWith({
         dniNormalizado: '1000',
@@ -723,6 +729,8 @@ describe('InquilinosService (SPEC 05)', () => {
         sede: null,
         unidad: null,
         fechaEntrada: null,
+        fechaVencimientoContrato: null,
+        contrato: null,
       });
     });
   });
