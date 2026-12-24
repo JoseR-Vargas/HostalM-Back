@@ -104,6 +104,26 @@ export class CalculoMedidor {
     index: true,
   })
   unidad: Types.ObjectId | null;
+
+  // SPEC 17: the reading chain. Set by the backend only; null on records made before.
+  @Prop({
+    type: String,
+    enum: ['inicial', 'previa', 'correccion', null],
+    default: null,
+  })
+  origenAnterior: 'inicial' | 'previa' | 'correccion' | null;
+
+  /** The reading whose current value became this anterior (only when `origenAnterior` is 'previa'). */
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: 'CalculoMedidor',
+    default: null,
+  })
+  medicionPrevia: Types.ObjectId | null;
+
+  /** 'AAAA-MM' in Argentina time: one reading per stay and month. */
+  @Prop({ type: String, default: null })
+  mes: string | null;
 }
 
 export const CalculoMedidorSchema =
@@ -112,3 +132,16 @@ export const CalculoMedidorSchema =
 // Índices compuestos para búsquedas eficientes
 CalculoMedidorSchema.index({ habitacion: 1, fechaRegistro: -1 });
 CalculoMedidorSchema.index({ dni: 1, fechaRegistro: -1 });
+
+// SPEC 17: one reading per stay and month, also under concurrent uploads. Old records have no
+// `mes` (or no `inquilino`) and stay outside the index.
+CalculoMedidorSchema.index(
+  { inquilino: 1, mes: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      inquilino: { $type: 'objectId' },
+      mes: { $type: 'string' },
+    },
+  },
+);

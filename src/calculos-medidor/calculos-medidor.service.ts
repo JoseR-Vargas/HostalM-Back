@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel, InjectConnection } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
@@ -8,6 +8,18 @@ import {
 } from './schemas/calculo-medidor.schema';
 import { CreateCalculoMedidorDto } from './dto/create-calculo-medidor.dto';
 import { MemoryUploadedFile } from '../common/uploaded-file';
+import { isDuplicateKeyOn } from '../common/mongo-errors';
+import {
+  EstadiaCarga,
+  InquilinosService,
+} from '../inquilinos/inquilinos.service';
+import {
+  AnteriorResuelta,
+  calcularMedicion,
+  mesArgentina,
+  resolverAnterior,
+  UltimaMedicion,
+} from './cadena';
 import * as sharpModule from 'sharp';
 const sharp = sharpModule.default || sharpModule;
 
@@ -32,6 +44,17 @@ export type CalculoMedidorRespuesta = Omit<
   fotoActualUrl?: string;
 };
 
+/** GET /api/calculos-medidor/anterior (SPEC 17). */
+export type AnteriorDeEstadia = AnteriorResuelta & { yaCargoEsteMes: boolean };
+
+/** Multipart text fields of a reading upload; only the readings are read, the rest is ignored. */
+export interface EntradaMedicion {
+  medicionAnterior?: unknown;
+  medicionActual?: unknown;
+}
+
+const YA_CARGO_ESTE_MES = 'Ya cargaste la medición de este mes';
+
 export interface EstadisticasConsumo {
   habitacion: string;
   totalRegistros: number;
@@ -50,7 +73,91 @@ export class CalculosMedidorService {
     @InjectModel(CalculoMedidor.name)
     private calculoMedidorModel: Model<CalculoMedidorDocument>,
     @InjectConnection() private readonly connection: Connection,
+    private readonly inquilinosService: InquilinosService,
   ) {}
+
+  /**
+   * SPEC 17: the anterior of the stay's next reading (admin correction, else the last reading,
+   * else the initial one) and whether the stay already has this month's reading.
+   */
+  async anteriorDeEstadia(
+    estadia: EstadiaCarga,
+    ahora = new Date(),
+  ): Promise<AnteriorDeEstadia> {
+    const [ultima, delMes] = await Promise.all([
+      this.calculoMedidorModel
+        .findOne({ inquilino: estadia.inquilino })
+        .sort({ fechaRegistro: -1, _id: -1 })
+        .select('medicionActual fechaRegistro')
+        .lean<UltimaMedicion | null>(),
+      this.calculoMedidorModel.exists({
+        inquilino: estadia.inquilino,
+        mes: mesArgentina(ahora),
+      }),
+    ]);
+    return {
+      ...resolverAnterior(estadia.lecturaCorregida, ultima),
+      yaCargoEsteMes: Boolean(delMes),
+    };
+  }
+
+  /**
+   * SPEC 17: saves a reading of the chain. The anterior, consumption, amount, date and month are
+   * decided here; the body only gives the readings (the anterior only on the initial reading).
+   */
+  async registrar(
+    estadia: EstadiaCarga,
+    body: EntradaMedicion,
+    fotos: {
+      fotoAnterior?: MemoryUploadedFile;
+      fotoActual?: MemoryUploadedFile;
+    },
+    ahora = new Date(),
+  ): Promise<CalculoMedidorRespuesta> {
+    const anterior = await this.anteriorDeEstadia(estadia, ahora);
+    if (anterior.yaCargoEsteMes) throw new ConflictException(YA_CARGO_ESTE_MES);
+
+    const medicion = calcularMedicion(anterior, body, {
+      fotoAnterior: Boolean(fotos.fotoAnterior),
+      fotoActual: Boolean(fotos.fotoActual),
+    });
+
+    let calculo: CalculoMedidorRespuesta;
+    try {
+      calculo = await this.create(
+        {
+          nombre: estadia.nombre,
+          apellido: estadia.apellido,
+          dni: estadia.dni,
+          habitacion: estadia.identificador,
+          inquilino: estadia.inquilino,
+          unidad: estadia.unidad,
+          ...medicion,
+          fechaRegistro: ahora,
+          timestamp: ahora.getTime(),
+          origenAnterior: anterior.origen,
+          medicionPrevia: anterior.medicionPrevia,
+          mes: mesArgentina(ahora),
+        },
+        // Only the initial reading keeps its own anterior photo.
+        anterior.inicial ? fotos.fotoAnterior : undefined,
+        fotos.fotoActual,
+      );
+    } catch (error) {
+      if (isDuplicateKeyOn(error, 'mes')) {
+        throw new ConflictException(YA_CARGO_ESTE_MES);
+      }
+      throw error;
+    }
+
+    if (anterior.origen === 'correccion' && estadia.lecturaCorregida) {
+      await this.inquilinosService.consumirLecturaCorregida(
+        estadia.inquilino,
+        estadia.lecturaCorregida.fecha,
+      );
+    }
+    return calculo;
+  }
 
   private getBucket(): GridFSBucket {
     // Non-null assertion because connection.db is set when Mongoose is connected
@@ -282,6 +389,11 @@ export class CalculosMedidorService {
         data: calculo.fotoAnteriorData.data,
         mimeType: calculo.fotoAnteriorData.mimeType,
       };
+    }
+    // SPEC 17: a chained reading has no anterior photo of its own; its evidence is the current
+    // photo of the previous reading.
+    if (calculo.medicionPrevia) {
+      return this.getFotoActualResource(calculo.medicionPrevia.toString());
     }
     return null;
   }

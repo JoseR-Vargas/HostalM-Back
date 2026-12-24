@@ -3,6 +3,21 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type InquilinoDocument = HydratedDocument<Inquilino>;
 
+export interface LecturaCorregida {
+  valor: number;
+  motivo: string;
+  fecha: Date;
+}
+
+const LecturaCorregidaSchema = new MongooseSchema<LecturaCorregida>(
+  {
+    valor: { type: Number, required: true },
+    motivo: { type: String, required: true },
+    fecha: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
 /** One record per stay: a tenant is current while `fechaSalida` is null. */
 @Schema({ timestamps: true, collection: 'inquilinos' })
 export class Inquilino {
@@ -45,6 +60,13 @@ export class Inquilino {
 
   @Prop({ type: Date, default: null })
   fechaSalida: Date | null;
+
+  /**
+   * SPEC 17: an admin correction of the meter reading. The next reading of the stay uses `valor`
+   * as its anterior, and the field goes back to null.
+   */
+  @Prop({ type: LecturaCorregidaSchema, default: null })
+  lecturaCorregida: LecturaCorregida | null;
 }
 
 export const InquilinoSchema = SchemaFactory.createForClass(Inquilino);
