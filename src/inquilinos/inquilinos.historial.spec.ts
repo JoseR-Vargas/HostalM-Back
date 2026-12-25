@@ -8,6 +8,7 @@ import { Unidad } from '../sedes/schemas/unidad.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
 
 const ESTADIA = new Types.ObjectId();
 const UNIDAD = new Types.ObjectId();
@@ -31,11 +32,19 @@ function consulta(rows: unknown[]): Consulta {
   return q;
 }
 
+const VACIO = {
+  mediciones: [],
+  vouchers: [],
+  recibosAlquiler: [],
+  recibosServicios: [],
+};
+
 describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
   let service: InquilinosService;
   const inquilinoModel = { findOne: jest.fn() };
   const voucherModel = { find: jest.fn() };
   const calculoModel = { find: jest.fn() };
+  const comprobanteModel = { find: jest.fn() };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -48,6 +57,10 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
         { provide: getModelToken(User.name), useValue: {} },
         { provide: getModelToken(Voucher.name), useValue: voucherModel },
         { provide: getModelToken(CalculoMedidor.name), useValue: calculoModel },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModel,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);
@@ -76,6 +89,7 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
     const qv = consulta([voucher]);
     calculoModel.find.mockReturnValue(qm);
     voucherModel.find.mockReturnValue(qv);
+    comprobanteModel.find.mockReturnValue(consulta([]));
 
     await expect(
       service.cargasDeEstadia('12345678', 'ana@x.com'),
@@ -85,6 +99,8 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
         { _id: medicion._id, fechaRegistro: medicion.fechaRegistro },
       ],
       vouchers: [voucher],
+      recibosAlquiler: [],
+      recibosServicios: [],
     });
 
     expect(inquilinoModel.findOne).toHaveBeenCalledWith({
@@ -108,24 +124,80 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
     );
     await expect(
       service.cargasDeEstadia('12345678', 'ana@x.com'),
-    ).resolves.toEqual({ mediciones: [], vouchers: [] });
+    ).resolves.toEqual(VACIO);
     expect(calculoModel.find).not.toHaveBeenCalled();
     expect(voucherModel.find).not.toHaveBeenCalled();
+    expect(comprobanteModel.find).not.toHaveBeenCalled();
   });
 
   it('answers empty lists without a current stay', async () => {
     inquilinoModel.findOne.mockReturnValue(lean(null));
     await expect(
       service.cargasDeEstadia('12345678', 'ana@x.com'),
-    ).resolves.toEqual({ mediciones: [], vouchers: [] });
+    ).resolves.toEqual(VACIO);
     expect(voucherModel.find).not.toHaveBeenCalled();
   });
 
   it('never searches with an empty DNI', async () => {
-    await expect(service.cargasDeEstadia('', 'ana@x.com')).resolves.toEqual({
-      mediciones: [],
-      vouchers: [],
-    });
+    await expect(service.cargasDeEstadia('', 'ana@x.com')).resolves.toEqual(
+      VACIO,
+    );
     expect(inquilinoModel.findOne).not.toHaveBeenCalled();
+  });
+  describe('sent receipts (SPEC 19)', () => {
+    beforeEach(() => {
+      inquilinoModel.findOne.mockReturnValue(
+        lean({ _id: ESTADIA, unidad: UNIDAD, fechaSalida: null }),
+      );
+      calculoModel.find.mockReturnValue(consulta([]));
+      voucherModel.find.mockReturnValue(consulta([]));
+    });
+
+    it('reads the 10 newest of each type of the current stay, with only _id, periodo and enviadoEn', async () => {
+      const recibo = (periodo: string) => ({
+        _id: new Types.ObjectId(),
+        periodo,
+        enviadoEn: new Date('2026-12-24T18:00:00.000Z'),
+        archivoId: new Types.ObjectId(),
+        tipo: 'pago',
+      });
+      const alquiler = recibo('Diciembre 2026');
+      const servicios = recibo('Noviembre 2026');
+      const qa = consulta([alquiler]);
+      const qs = consulta([servicios]);
+      comprobanteModel.find.mockImplementation(({ tipo }: { tipo: string }) =>
+        tipo === 'pago' ? qa : qs,
+      );
+
+      const cargas = await service.cargasDeEstadia('12345678', 'ana@x.com');
+
+      expect(cargas.recibosAlquiler).toEqual([
+        {
+          _id: alquiler._id,
+          periodo: 'Diciembre 2026',
+          enviadoEn: alquiler.enviadoEn,
+        },
+      ]);
+      expect(cargas.recibosServicios).toEqual([
+        {
+          _id: servicios._id,
+          periodo: 'Noviembre 2026',
+          enviadoEn: servicios.enviadoEn,
+        },
+      ]);
+      expect(comprobanteModel.find).toHaveBeenCalledWith({
+        inquilino: ESTADIA,
+        tipo: 'pago',
+      });
+      expect(comprobanteModel.find).toHaveBeenCalledWith({
+        inquilino: ESTADIA,
+        tipo: 'servicios',
+      });
+      for (const q of [qa, qs]) {
+        expect(q.select).toHaveBeenCalledWith('periodo enviadoEn');
+        expect(q.sort).toHaveBeenCalledWith({ enviadoEn: -1, _id: -1 });
+        expect(q.limit).toHaveBeenCalledWith(10);
+      }
+    });
   });
 });

@@ -14,6 +14,13 @@ import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
+
+/** SPEC 19: no sent receipts; `borrar` reads and deletes them (tested in inquilinos.contrato.spec). */
+const comprobanteModelStub = {
+  find: () => ({ lean: () => Promise.resolve([]) }),
+  deleteMany: () => Promise.resolve({ deletedCount: 0 }),
+};
 
 /** A mongoose query: chainable `sort`, resolved by `lean`. */
 interface FakeQuery {
@@ -91,6 +98,10 @@ describe('InquilinosService (SPEC 05)', () => {
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Voucher.name), useValue: {} },
         { provide: getModelToken(CalculoMedidor.name), useValue: {} },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModelStub,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);

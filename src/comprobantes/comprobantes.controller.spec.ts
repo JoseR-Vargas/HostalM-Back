@@ -12,6 +12,7 @@ import { App } from 'supertest/types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { ComprobantesController } from './comprobantes.controller';
+import { ComprobantesEnviadosService } from './comprobantes-enviados.service';
 import { MailService, ReceiptMail } from './mail.service';
 
 const SECRET = 'test-secret';
@@ -25,6 +26,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
   const mailService = {
     sendReceipt: jest.fn<Promise<{ id: string }>, [ReceiptMail]>(),
   };
+  const enviados = { guardar: jest.fn<Promise<boolean>, [unknown]>() };
   const sentMail = (): ReceiptMail => mailService.sendReceipt.mock.calls[0][0];
   const bodyOf = (res: request.Response) =>
     res.body as { success: boolean; message: unknown };
@@ -42,6 +44,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
       providers: [
         JwtAuthGuard,
         { provide: MailService, useValue: mailService },
+        { provide: ComprobantesEnviadosService, useValue: enviados },
       ],
     }).compile();
 
@@ -69,6 +72,8 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
   beforeEach(() => {
     mailService.sendReceipt.mockReset();
     mailService.sendReceipt.mockResolvedValue({ id: 'email-123' });
+    enviados.guardar.mockReset();
+    enviados.guardar.mockResolvedValue(false);
   });
 
   const authed = () =>
@@ -149,7 +154,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     expect(res.body).toEqual({
       success: true,
       message: 'Comprobante enviado',
-      data: { id: 'email-123' },
+      data: { id: 'email-123', guardado: false },
     });
     expect(mailService.sendReceipt).toHaveBeenCalledTimes(1);
     const sent = sentMail();
@@ -290,5 +295,76 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
       success: false,
       message: 'No se pudo enviar el correo',
     });
+  });
+  describe('saving the receipt for the tenant app (SPEC 19)', () => {
+    const ESTADIA = '64b7f0c2a1b2c3d4e5f60718';
+
+    it('saves after the send and answers guardado: true', async () => {
+      enviados.guardar.mockResolvedValue(true);
+      const res = await withPdf(
+        validFields(authed()).field('inquilinoId', ESTADIA),
+      ).expect(201);
+
+      expect(res.body).toEqual({
+        success: true,
+        message: 'Comprobante enviado',
+        data: { id: 'email-123', guardado: true },
+      });
+      expect(enviados.guardar).toHaveBeenCalledTimes(1);
+      const envio = enviados.guardar.mock.calls[0][0] as Record<
+        string,
+        unknown
+      >;
+      expect(envio).toMatchObject({
+        inquilinoId: ESTADIA,
+        tipo: 'pago',
+        periodo: 'Marzo 2026',
+        nombreArchivo: FILENAME,
+        messageId: 'email-123',
+      });
+      expect(Buffer.compare(envio.pdf as Buffer, PDF)).toBe(0);
+    });
+
+    it('sends without inquilinoId and answers guardado: false', async () => {
+      const res = await withPdf(validFields(authed())).expect(201);
+
+      expect((res.body as { data: unknown }).data).toEqual({
+        id: 'email-123',
+        guardado: false,
+      });
+      expect(enviados.guardar.mock.calls[0][0]).toMatchObject({
+        inquilinoId: undefined,
+      });
+    });
+
+    it.each([['no-es-un-id'], ['']])(
+      'does not answer 400 to an invalid inquilinoId (%p)',
+      async (inquilinoId) => {
+        const res = await withPdf(
+          validFields(authed()).field('inquilinoId', inquilinoId),
+        ).expect(201);
+        expect(
+          (res.body as { data: { guardado: boolean } }).data.guardado,
+        ).toBe(false);
+      },
+    );
+
+    it.each([
+      ['502', new BadGatewayException('No se pudo enviar el correo'), 502],
+      [
+        '503',
+        new ServiceUnavailableException('Envío de correo no configurado'),
+        503,
+      ],
+    ])(
+      'saves nothing when the send fails with %s',
+      async (_c, error, status) => {
+        mailService.sendReceipt.mockRejectedValue(error);
+        await withPdf(
+          validFields(authed()).field('inquilinoId', ESTADIA),
+        ).expect(status);
+        expect(enviados.guardar).not.toHaveBeenCalled();
+      },
+    );
   });
 });

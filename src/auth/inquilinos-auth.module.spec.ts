@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
 import { Inquilino } from '../inquilinos/schemas/inquilino.schema';
 import { Sede } from '../sedes/schemas/sede.schema';
 import { Unidad } from '../sedes/schemas/unidad.schema';
@@ -43,6 +44,8 @@ const compilar = () =>
     .overrideProvider(getModelToken(Voucher.name))
     .useValue({})
     .overrideProvider(getModelToken(CalculoMedidor.name))
+    .useValue({})
+    .overrideProvider(getModelToken(ComprobanteEnviado.name))
     .useValue({})
     .compile();
 

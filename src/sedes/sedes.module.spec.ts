@@ -10,6 +10,7 @@ import { SedesModule } from './sedes.module';
 import { SedesService } from './sedes.service';
 import { UnidadesController } from './unidades.controller';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 describe('SedesModule', () => {
@@ -35,6 +36,8 @@ describe('SedesModule', () => {
       .overrideProvider(getModelToken(Voucher.name))
       .useValue({})
       .overrideProvider(getModelToken(CalculoMedidor.name))
+      .useValue({})
+      .overrideProvider(getModelToken(ComprobanteEnviado.name))
       .useValue({})
       .compile();
 

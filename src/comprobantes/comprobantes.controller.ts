@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { ComprobantesEnviadosService } from './comprobantes-enviados.service';
 import { EnviarComprobanteDto } from './dto/enviar-comprobante.dto';
 import { MailService } from './mail.service';
 import { buildReceiptEmail } from './receipt-email';
@@ -44,7 +45,10 @@ class PdfTooLargeFilter implements ExceptionFilter {
 
 @Controller('comprobantes')
 export class ComprobantesController {
-  constructor(private readonly mailService: MailService) {}
+  constructor(
+    private readonly mailService: MailService,
+    private readonly enviados: ComprobantesEnviadosService,
+  ) {}
 
   @Post('enviar')
   @HttpCode(201)
@@ -77,6 +81,20 @@ export class ComprobantesController {
       attachment: { filename: file.originalname, content: file.buffer },
     });
 
-    return { success: true, message: 'Comprobante enviado', data: { id } };
+    // SPEC 19: saved for the tenant app only after the email went out; never fails the send.
+    const guardado = await this.enviados.guardar({
+      inquilinoId: dto.inquilinoId,
+      tipo: dto.tipo,
+      periodo: dto.periodo,
+      pdf: file.buffer,
+      nombreArchivo: file.originalname,
+      messageId: id,
+    });
+
+    return {
+      success: true,
+      message: 'Comprobante enviado',
+      data: { id, guardado },
+    };
   }
 }

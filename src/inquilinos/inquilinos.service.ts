@@ -12,6 +12,11 @@ import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { User } from '../auth/schemas/user.schema';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import {
+  borrarComprobante,
+  leerComprobante,
+} from '../comprobantes/comprobantes.storage';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import { Sede } from '../sedes/schemas/sede.schema';
@@ -149,10 +154,24 @@ export interface VoucherDeEstadia {
   estado: string;
 }
 
+/** One row of the tenant's sent receipts (SPEC 19). */
+export interface ReciboDeEstadia {
+  _id: Types.ObjectId;
+  periodo: string;
+  enviadoEn: Date;
+}
+
 export interface CargasDeEstadia {
   mediciones: MedicionDeEstadia[];
   vouchers: VoucherDeEstadia[];
+  /** SPEC 19: rent receipts (`tipo: 'pago'`). */
+  recibosAlquiler: ReciboDeEstadia[];
+  /** SPEC 19: services receipts (`tipo: 'servicios'`). */
+  recibosServicios: ReciboDeEstadia[];
 }
+
+const RECIBO_NO_ENCONTRADO = 'Recibo no encontrado';
+const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 
 /** How many records of each kind the tenant's history shows. */
 const CARGAS_POR_LISTA = 10;
@@ -260,6 +279,8 @@ export class InquilinosService {
     @InjectModel(Voucher.name) private readonly voucherModel: Model<Voucher>,
     @InjectModel(CalculoMedidor.name)
     private readonly calculoModel: Model<CalculoMedidor>,
+    @InjectModel(ComprobanteEnviado.name)
+    private readonly comprobanteModel: Model<ComprobanteEnviado>,
   ) {}
 
   async crearEnSede(dto: DatosEstadia) {
@@ -407,7 +428,12 @@ export class InquilinosService {
     dniNormalizado: string,
     email: string,
   ): Promise<CargasDeEstadia> {
-    const vacio: CargasDeEstadia = { mediciones: [], vouchers: [] };
+    const vacio: CargasDeEstadia = {
+      mediciones: [],
+      vouchers: [],
+      recibosAlquiler: [],
+      recibosServicios: [],
+    };
     // Mongoose drops empty filter keys; never search by an empty DNI.
     if (!dniNormalizado) return vacio;
     const vigente = await this.inquilinoModel
@@ -415,20 +441,23 @@ export class InquilinosService {
       .lean<InquilinoVigente | null>();
     if (!vigente?.unidad) return vacio;
 
-    const [mediciones, vouchers] = await Promise.all([
-      this.calculoModel
-        .find({ inquilino: vigente._id })
-        .select('fechaRegistro')
-        .sort({ fechaRegistro: -1, _id: -1 })
-        .limit(CARGAS_POR_LISTA)
-        .lean<MedicionDeEstadia[]>(),
-      this.voucherModel
-        .find({ inquilino: vigente._id })
-        .select('timestamp monto ref4 estado')
-        .sort({ timestamp: -1, _id: -1 })
-        .limit(CARGAS_POR_LISTA)
-        .lean<VoucherDeEstadia[]>(),
-    ]);
+    const [mediciones, vouchers, recibosAlquiler, recibosServicios] =
+      await Promise.all([
+        this.calculoModel
+          .find({ inquilino: vigente._id })
+          .select('fechaRegistro')
+          .sort({ fechaRegistro: -1, _id: -1 })
+          .limit(CARGAS_POR_LISTA)
+          .lean<MedicionDeEstadia[]>(),
+        this.voucherModel
+          .find({ inquilino: vigente._id })
+          .select('timestamp monto ref4 estado')
+          .sort({ timestamp: -1, _id: -1 })
+          .limit(CARGAS_POR_LISTA)
+          .lean<VoucherDeEstadia[]>(),
+        this.recibosDeEstadia(vigente._id, 'pago'),
+        this.recibosDeEstadia(vigente._id, 'servicios'),
+      ]);
     return {
       // Only the listed fields, whatever the query returns.
       mediciones: mediciones.map(({ _id, fechaRegistro }) => ({
@@ -436,7 +465,28 @@ export class InquilinosService {
         fechaRegistro,
       })),
       vouchers,
+      recibosAlquiler,
+      recibosServicios,
     };
+  }
+
+  /** The newest sent receipts of one type (SPEC 19): only `_id`, `periodo` and `enviadoEn`. */
+  private async recibosDeEstadia(
+    estadia: Types.ObjectId,
+    tipo: 'pago' | 'servicios',
+  ): Promise<ReciboDeEstadia[]> {
+    const recibos = await this.comprobanteModel
+      .find({ inquilino: estadia, tipo })
+      .select('periodo enviadoEn')
+      .sort({ enviadoEn: -1, _id: -1 })
+      .limit(CARGAS_POR_LISTA)
+      .lean<ReciboDeEstadia[]>();
+    // Only the listed fields, whatever the query returns.
+    return recibos.map(({ _id, periodo, enviadoEn }) => ({
+      _id,
+      periodo,
+      enviadoEn,
+    }));
   }
 
   async resetearPassword(id: string): Promise<{ passwordTemporal: string }> {
@@ -755,20 +805,22 @@ export class InquilinosService {
   async borrar(id: string): Promise<BorradoInquilino> {
     const inquilino = await this.vigente(id);
     const dniNormalizado = inquilino.dniNormalizado;
-    // SPEC 17: the contract PDFs of every stay about to be deleted go first, so a failure leaves
-    // the stays listed and the same call can finish (a file that is already gone is not an error).
-    const conContrato = await this.inquilinoModel
-      .find(
-        dniNormalizado
-          ? { dniNormalizado, contrato: { $ne: null } }
-          : { _id: inquilino._id, contrato: { $ne: null } },
-        { contrato: 1 },
-      )
-      .lean<Pick<Inquilino, 'contrato'>[]>();
-    for (const { contrato } of conContrato) {
+    // SPEC 17 and 19: the contract PDFs and the sent receipts of every stay about to be deleted go
+    // first, so a failure leaves the stays listed and the same call can finish (a file that is
+    // already gone is not an error).
+    const estadias = await this.inquilinoModel
+      .find(dniNormalizado ? { dniNormalizado } : { _id: inquilino._id }, {
+        contrato: 1,
+      })
+      .lean<(Pick<Inquilino, 'contrato'> & { _id?: Types.ObjectId })[]>();
+    for (const { contrato } of estadias) {
       if (contrato)
         await borrarContrato(this.inquilinoModel.db, contrato.fileId);
     }
+    await this.borrarRecibosDe([
+      inquilino._id,
+      ...estadias.flatMap(({ _id }) => (_id ? [_id] : [])),
+    ]);
     let cuentaBorrada = false;
     let estadiasAnteriores = 0;
     // Without a DNI only the current stay goes: mongoose drops an undefined filter key, and the
@@ -790,6 +842,21 @@ export class InquilinosService {
       estadiasBorradas: estadiasAnteriores + vigente.deletedCount,
       cuentaBorrada,
     };
+  }
+
+  /** SPEC 19: deletes the receipt files of the stays, then their records. A failure throws. */
+  private async borrarRecibosDe(estadias: Types.ObjectId[]): Promise<void> {
+    const unicas = [
+      ...new Map(estadias.map((id) => [String(id), id])).values(),
+    ];
+    const filtro = { inquilino: { $in: unicas } };
+    const recibos = await this.comprobanteModel
+      .find(filtro, { archivoId: 1 })
+      .lean<{ archivoId: Types.ObjectId }[]>();
+    for (const { archivoId } of recibos) {
+      await borrarComprobante(this.inquilinoModel.db, archivoId);
+    }
+    await this.comprobanteModel.deleteMany(filtro);
   }
 
   /**
@@ -844,6 +911,32 @@ export class InquilinosService {
       .lean<InquilinoVigente | null>();
     if (!vigente) throw new NotFoundException(SIN_CONTRATO);
     return this.leerContratoDe(vigente);
+  }
+
+  /**
+   * SPEC 19: the PDF of one sent receipt of the tenant's current confirmed stay, found like the
+   * profile. Any other case (invalid id, another stay, pending or no stay, missing file) is a 404.
+   */
+  async reciboDeCuenta(
+    dniNormalizado: string,
+    email: string,
+    id: string,
+  ): Promise<ContratoPdf> {
+    const noEncontrado = new NotFoundException(RECIBO_NO_ENCONTRADO);
+    // Same check as ParseObjectIdPipe, but the contract answers 404 instead of 400.
+    if (!OBJECT_ID.test(id) || !dniNormalizado) throw noEncontrado;
+    const vigente = await this.inquilinoModel
+      .findOne({ dniNormalizado, email, fechaSalida: null })
+      .lean<InquilinoVigente | null>();
+    if (!vigente?.unidad) throw noEncontrado;
+    const recibo = await this.comprobanteModel
+      .findOne({ _id: id, inquilino: vigente._id })
+      .lean<{ archivoId: Types.ObjectId } | null>();
+    if (!recibo) throw noEncontrado;
+    const pdf = await leerComprobante(this.inquilinoModel.db, recibo.archivoId);
+    if (!pdf) throw noEncontrado;
+    // A fixed ASCII name: the uploaded name may hold characters a header cannot carry.
+    return { pdf, nombre: `recibo-${id}.pdf` };
   }
 
   private async leerContratoDe(

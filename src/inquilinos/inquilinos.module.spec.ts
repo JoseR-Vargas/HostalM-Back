@@ -11,6 +11,7 @@ import { InquilinosModule } from './inquilinos.module';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino, InquilinoSchema } from './schemas/inquilino.schema';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
 
 describe('InquilinosModule', () => {
@@ -37,6 +38,8 @@ describe('InquilinosModule', () => {
       .overrideProvider(getModelToken(Voucher.name))
       .useValue({})
       .overrideProvider(getModelToken(CalculoMedidor.name))
+      .useValue({})
+      .overrideProvider(getModelToken(ComprobanteEnviado.name))
       .useValue({})
       .compile();
 

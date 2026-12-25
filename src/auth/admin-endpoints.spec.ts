@@ -10,6 +10,7 @@ import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { ContadoresController } from '../contadores/contadores.controller';
 import { ContadoresService } from '../contadores/contadores.service';
 import { ComprobantesController } from '../comprobantes/comprobantes.controller';
+import { ComprobantesEnviadosService } from '../comprobantes/comprobantes-enviados.service';
 import { MailService } from '../comprobantes/mail.service';
 import { InquilinosController } from '../inquilinos/inquilinos.controller';
 import { InquilinosService } from '../inquilinos/inquilinos.service';
@@ -114,6 +115,7 @@ describe('Admin endpoints (roles)', () => {
         { provide: SedesService, useValue: anyService() },
         { provide: InquilinosService, useValue: anyService() },
         { provide: MailService, useValue: anyService() },
+        { provide: ComprobantesEnviadosService, useValue: anyService() },
         { provide: CalculosMedidorService, useValue: anyService() },
         { provide: VouchersService, useValue: anyService() },
         { provide: ContadoresService, useValue: anyService() },

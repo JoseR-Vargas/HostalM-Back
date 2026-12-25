@@ -12,6 +12,10 @@ import {
 } from './schemas/inquilino.schema';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
+
+/** SPEC 19: sent receipts, unused by these tests. */
+const comprobanteModelStub = {};
 
 const UNIDAD_A = new Types.ObjectId();
 const UNIDAD_B = new Types.ObjectId();
@@ -46,6 +50,10 @@ describe('InquilinosService.migrarSedeEIndiceDeInquilinos', () => {
         { provide: getModelToken(User.name), useValue: {} },
         { provide: getModelToken(Voucher.name), useValue: {} },
         { provide: getModelToken(CalculoMedidor.name), useValue: {} },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModelStub,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);

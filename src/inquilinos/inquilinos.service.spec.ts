@@ -13,6 +13,10 @@ import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
 import { CalculoMedidor } from '../calculos-medidor/schemas/calculo-medidor.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
+
+/** SPEC 19: sent receipts, unused by these tests. */
+const comprobanteModelStub = {};
 
 const duplicateKeyOn = (field: string) =>
   Object.assign(new Error('E11000 duplicate key error'), {
@@ -74,6 +78,10 @@ describe('InquilinosService', () => {
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Voucher.name), useValue: {} },
         { provide: getModelToken(CalculoMedidor.name), useValue: {} },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModelStub,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);

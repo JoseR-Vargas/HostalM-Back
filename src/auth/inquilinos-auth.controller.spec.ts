@@ -36,6 +36,7 @@ describe('InquilinosAuthController', () => {
     perfil: jest.fn(),
     cargas: jest.fn(),
     contrato: jest.fn(),
+    recibo: jest.fn(),
   };
   const google = { login: jest.fn(), registrar: jest.fn() };
   const body = (res: request.Response) =>
@@ -354,6 +355,89 @@ describe('InquilinosAuthController', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       expect(res.body).toEqual(pdf);
       expect(auth.contrato).toHaveBeenCalledWith('u1');
+    });
+  });
+  describe('GET /auth/inquilinos/me/recibos/:id/archivo (SPEC 19)', () => {
+    const ID = '64b7f0c2a1b2c3d4e5f60718';
+    const ruta = `/auth/inquilinos/me/recibos/${ID}/archivo`;
+    const inquilino = () =>
+      `Bearer ${jwt.sign({ sub: 'u1', role: 'inquilino' })}`;
+
+    it('answers 401 without a token or with an expired one', async () => {
+      const vencido = jwt.sign(
+        { sub: 'u1', role: 'inquilino' },
+        { expiresIn: -10 },
+      );
+      expect((await server().get(ruta)).status).toBe(401);
+      const res = await server()
+        .get(ruta)
+        .set('Authorization', `Bearer ${vencido}`);
+      expect(res.status).toBe(401);
+      expect(auth.recibo).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to an admin token', async () => {
+      const res = await server()
+        .get(ruta)
+        .set(
+          'Authorization',
+          `Bearer ${jwt.sign({ sub: 'a1', role: 'admin' })}`,
+        );
+      expect(res.status).toBe(403);
+      expect(body(res).message).toBe('No tenés permiso para esta acción');
+      expect(auth.recibo).not.toHaveBeenCalled();
+    });
+
+    it('relays the 401 of an inactive account and the 404 of a receipt of another stay', async () => {
+      auth.recibo
+        .mockRejectedValueOnce(
+          new UnauthorizedException('Invalid or expired token'),
+        )
+        .mockRejectedValueOnce(new NotFoundException('Recibo no encontrado'));
+
+      const inactiva = await server()
+        .get(ruta)
+        .set('Authorization', inquilino());
+      const ajeno = await server().get(ruta).set('Authorization', inquilino());
+
+      expect(inactiva.status).toBe(401);
+      expect(ajeno.status).toBe(404);
+      expect(body(ajeno).message).toBe('Recibo no encontrado');
+    });
+
+    it('passes an invalid id to the service, which answers 404 (never 400)', async () => {
+      auth.recibo.mockRejectedValue(
+        new NotFoundException('Recibo no encontrado'),
+      );
+      const res = await server()
+        .get('/auth/inquilinos/me/recibos/no-es-un-id/archivo')
+        .set('Authorization', inquilino());
+      expect(res.status).toBe(404);
+      expect(auth.recibo).toHaveBeenCalledWith('u1', 'no-es-un-id');
+    });
+
+    it('sends the PDF of the tenant in the token, inline and no-store', async () => {
+      const pdf = Buffer.from('%PDF-1.4 recibo');
+      auth.recibo.mockResolvedValue({ pdf, nombre: `recibo-${ID}.pdf` });
+
+      const res = await server()
+        .get(ruta)
+        .set('Authorization', inquilino())
+        .buffer(true)
+        .parse((response, callback) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => callback(null, Buffer.concat(chunks)));
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toBe(
+        `inline; filename="recibo-${ID}.pdf"`,
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body).toEqual(pdf);
+      expect(auth.recibo).toHaveBeenCalledWith('u1', ID);
     });
   });
 });

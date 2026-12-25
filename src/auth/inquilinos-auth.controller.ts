@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Param,
   HttpCode,
   Post,
   Req,
@@ -21,7 +22,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { InquilinosAuthService } from './inquilinos-auth.service';
 
-/** Tenant accounts (SPEC 05). Every route is public except `me`, `me/cargas` and `me/contrato`. */
+/** Tenant accounts (SPEC 05). Every route is public except `me`, `me/cargas`, `me/contrato` and `me/recibos/:id/archivo`. */
 @Controller('auth')
 export class InquilinosAuthController {
   constructor(
@@ -80,5 +81,14 @@ export class InquilinosAuthController {
   @Header('Cache-Control', 'no-store')
   async contrato(@Req() req: { user: { sub: string } }) {
     return contratoResponse(await this.inquilinosAuth.contrato(req.user.sub));
+  }
+
+  /** SPEC 19: one sent receipt PDF of the tenant's current stay, shown inline by the app viewer. */
+  @Get('inquilinos/me/recibos/:id/archivo')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('inquilino')
+  @Header('Cache-Control', 'no-store')
+  async recibo(@Req() req: { user: { sub: string } }, @Param('id') id: string) {
+    return contratoResponse(await this.inquilinosAuth.recibo(req.user.sub, id));
   }
 }
