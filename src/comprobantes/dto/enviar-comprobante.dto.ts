@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -54,4 +55,11 @@ export class EnviarComprobanteDto {
   @IsString()
   @IsNotEmpty({ message: 'Periodo es requerido' })
   periodo: string;
+
+  /**
+   * SPEC 19: the stay chosen in the search box. Optional and never a 400: the service ignores a
+   * value that is not a current stay, and the email goes out anyway.
+   */
+  @Allow()
+  inquilinoId?: unknown;
 }

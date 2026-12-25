@@ -1,0 +1,144 @@
+import { Logger } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
+import { Inquilino } from '../inquilinos/schemas/inquilino.schema';
+import { ComprobantesEnviadosService } from './comprobantes-enviados.service';
+import { borrarComprobante, guardarComprobante } from './comprobantes.storage';
+import { ComprobanteEnviado } from './schemas/comprobante-enviado.schema';
+
+jest.mock('./comprobantes.storage', () => ({
+  guardarComprobante: jest.fn(),
+  borrarComprobante: jest.fn(),
+}));
+
+const guardarArchivo = jest.mocked(guardarComprobante);
+const borrarArchivo = jest.mocked(borrarComprobante);
+
+const lean = (value: unknown) => ({ lean: () => Promise.resolve(value) });
+
+const ESTADIA = new Types.ObjectId();
+const ARCHIVO = new Types.ObjectId();
+const PDF = Buffer.from('%PDF-1.4 recibo');
+const AHORA = new Date('2026-12-24T18:00:00.000Z');
+
+const envio = (fields: object = {}) => ({
+  inquilinoId: ESTADIA.toString(),
+  tipo: 'pago' as const,
+  periodo: 'Diciembre 2026',
+  pdf: PDF,
+  nombreArchivo: 'Comprobante_Pago_Ana_Diciembre_2026.pdf',
+  messageId: '<abc@gmail.com>',
+  ...fields,
+});
+
+describe('ComprobantesEnviadosService.guardar (SPEC 19)', () => {
+  let service: ComprobantesEnviadosService;
+  let logError: jest.SpyInstance;
+  const db = { name: 'test-db' };
+  const inquilinoModel = { findById: jest.fn(), db };
+  const comprobanteModel = { create: jest.fn() };
+
+  beforeEach(async () => {
+    jest.resetAllMocks();
+    logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ComprobantesEnviadosService,
+        { provide: getModelToken(Inquilino.name), useValue: inquilinoModel },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModel,
+        },
+      ],
+    }).compile();
+    service = moduleRef.get(ComprobantesEnviadosService);
+    guardarArchivo.mockResolvedValue(ARCHIVO as never);
+  });
+
+  it('stores the PDF and its record for a current stay and answers true', async () => {
+    inquilinoModel.findById.mockReturnValue(
+      lean({ _id: ESTADIA, fechaSalida: null }),
+    );
+    comprobanteModel.create.mockResolvedValue({});
+
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(true);
+
+    expect(inquilinoModel.findById).toHaveBeenCalledWith(ESTADIA.toString());
+    expect(guardarArchivo).toHaveBeenCalledWith(db, PDF, {
+      nombreArchivo: 'Comprobante_Pago_Ana_Diciembre_2026.pdf',
+      inquilino: ESTADIA,
+      tipo: 'pago',
+    });
+    expect(comprobanteModel.create).toHaveBeenCalledWith({
+      inquilino: ESTADIA,
+      tipo: 'pago',
+      periodo: 'Diciembre 2026',
+      archivoId: ARCHIVO,
+      nombreArchivo: 'Comprobante_Pago_Ana_Diciembre_2026.pdf',
+      messageId: '<abc@gmail.com>',
+      enviadoEn: AHORA,
+    });
+  });
+
+  it.each([
+    [undefined],
+    [''],
+    ['   '],
+    ['no-es-un-id'],
+    [['x']],
+    ['abcdefghijkl'],
+  ])(
+    'answers false without reading anything when inquilinoId is missing or invalid (%p)',
+    async (inquilinoId) => {
+      await expect(
+        service.guardar(envio({ inquilinoId }), AHORA),
+      ).resolves.toBe(false);
+      expect(inquilinoModel.findById).not.toHaveBeenCalled();
+      expect(guardarArchivo).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers false for a stay that does not exist or already ended', async () => {
+    inquilinoModel.findById
+      .mockReturnValueOnce(lean(null))
+      .mockReturnValueOnce(lean({ _id: ESTADIA, fechaSalida: new Date() }));
+
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+    expect(guardarArchivo).not.toHaveBeenCalled();
+    expect(comprobanteModel.create).not.toHaveBeenCalled();
+  });
+
+  it('answers false and logs when GridFS fails, without saving a record', async () => {
+    inquilinoModel.findById.mockReturnValue(
+      lean({ _id: ESTADIA, fechaSalida: null }),
+    );
+    guardarArchivo.mockRejectedValue(new Error('disk full'));
+
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+    expect(comprobanteModel.create).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalled();
+  });
+
+  it('removes the stored file when the record cannot be saved', async () => {
+    inquilinoModel.findById.mockReturnValue(
+      lean({ _id: ESTADIA, fechaSalida: null }),
+    );
+    comprobanteModel.create.mockRejectedValue(new Error('write conflict'));
+    borrarArchivo.mockResolvedValue(undefined);
+
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+    expect(borrarArchivo).toHaveBeenCalledWith(db, ARCHIVO);
+  });
+
+  it('answers false when reading the stay fails', async () => {
+    inquilinoModel.findById.mockReturnValue({
+      lean: () => Promise.reject(new Error('connection lost')),
+    });
+
+    await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+  });
+});
