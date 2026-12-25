@@ -7,6 +7,10 @@ import {
   CalculoMedidor,
   CalculoMedidorSchema,
 } from '../calculos-medidor/schemas/calculo-medidor.schema';
+import {
+  ComprobanteEnviado,
+  ComprobanteEnviadoSchema,
+} from '../comprobantes/schemas/comprobante-enviado.schema';
 import { Sede, SedeSchema } from '../sedes/schemas/sede.schema';
 import { Unidad, UnidadSchema } from '../sedes/schemas/unidad.schema';
 import { Voucher, VoucherSchema } from '../vouchers/schemas/voucher.schema';
@@ -27,6 +31,8 @@ import { Inquilino, InquilinoSchema } from './schemas/inquilino.schema';
       // The tenant's own history (SPEC 16).
       { name: Voucher.name, schema: VoucherSchema },
       { name: CalculoMedidor.name, schema: CalculoMedidorSchema },
+      // SPEC 19: the tenant's sent receipts (listed, read and deleted with the tenant).
+      { name: ComprobanteEnviado.name, schema: ComprobanteEnviadoSchema },
     ]),
   ],
   controllers: [InquilinosController],

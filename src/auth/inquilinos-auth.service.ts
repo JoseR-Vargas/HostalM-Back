@@ -184,6 +184,19 @@ export class InquilinosAuthService {
     );
   }
 
+  /** One sent receipt PDF of the account's current stay (SPEC 19). */
+  async recibo(userId: string, id: string): Promise<ContratoPdf> {
+    const cuenta = await this.userModel.findById(userId);
+    if (!cuenta || cuenta.role !== 'inquilino' || !cuenta.isActive) {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+    return this.inquilinos.reciboDeCuenta(
+      cuenta.dniNormalizado ?? '',
+      cuenta.email,
+      id,
+    );
+  }
+
   /**
    * Signs the tenant token and reads the profile. The tenant token lasts 7 days (SPEC 16);
    * the admin keeps the 24 h default of the JWT module.

@@ -19,6 +19,14 @@ import {
 } from './contratos.storage';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
+import { borrarComprobante } from '../comprobantes/comprobantes.storage';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
+
+jest.mock('../comprobantes/comprobantes.storage', () => ({
+  borrarComprobante: jest.fn(),
+  leerComprobante: jest.fn(),
+}));
+const borrarRecibo = jest.mocked(borrarComprobante);
 
 jest.mock('./contratos.storage', () => ({
   ...jest.requireActual<object>('./contratos.storage'),
@@ -103,6 +111,8 @@ describe('InquilinosService — contract (SPEC 17)', () => {
   };
   const unidadModel = { findById: jest.fn(), find: jest.fn() };
   const sedeModel = { findById: jest.fn(), find: jest.fn() };
+  // SPEC 19: the tenant's sent receipts.
+  const comprobanteModel = { find: jest.fn(), deleteMany: jest.fn() };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -115,9 +125,15 @@ describe('InquilinosService — contract (SPEC 17)', () => {
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Voucher.name), useValue: {} },
         { provide: getModelToken(CalculoMedidor.name), useValue: {} },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModel,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);
+    comprobanteModel.find.mockReturnValue(query([]));
+    comprobanteModel.deleteMany.mockResolvedValue({ deletedCount: 0 });
   });
 
   describe('actualizar: contract expiry (plan step 2)', () => {
@@ -555,7 +571,7 @@ describe('InquilinosService — contract (SPEC 17)', () => {
       await service.borrar(ID);
 
       expect(inquilinoModel.find).toHaveBeenCalledWith(
-        { dniNormalizado: '12345678', contrato: { $ne: null } },
+        { dniNormalizado: '12345678' },
         { contrato: 1 },
       );
       expect(borrarArchivo).toHaveBeenCalledWith(
@@ -579,7 +595,7 @@ describe('InquilinosService — contract (SPEC 17)', () => {
       await service.borrar(ID);
 
       expect(inquilinoModel.find).toHaveBeenCalledWith(
-        { _id: ID, contrato: { $ne: null } },
+        { _id: ID },
         { contrato: 1 },
       );
     });
@@ -592,6 +608,89 @@ describe('InquilinosService — contract (SPEC 17)', () => {
       borrarArchivo.mockRejectedValue(new Error('connection lost'));
 
       await expect(service.borrar(ID)).rejects.toThrow('connection lost');
+      expect(userModel.deleteOne).not.toHaveBeenCalled();
+      expect(inquilinoModel.deleteOne).not.toHaveBeenCalled();
+    });
+  });
+  describe('sent receipts on liberar and borrar (SPEC 19)', () => {
+    const CERRADA = new Types.ObjectId();
+    const archivoA = new Types.ObjectId();
+    const archivoB = new Types.ObjectId();
+
+    it('liberar keeps the receipts and their files', async () => {
+      inquilinoModel.findById.mockResolvedValue(estadia());
+
+      await service.liberar(ID, { fechaSalida: '2026-12-20' });
+
+      expect(comprobanteModel.find).not.toHaveBeenCalled();
+      expect(comprobanteModel.deleteMany).not.toHaveBeenCalled();
+      expect(borrarRecibo).not.toHaveBeenCalled();
+    });
+
+    it('borrar deletes the receipt files and records of every stay of the DNI before the documents', async () => {
+      const vigente = estadia();
+      inquilinoModel.findById.mockResolvedValue(vigente);
+      inquilinoModel.find.mockReturnValue(
+        query([
+          { _id: vigente._id, contrato: null },
+          { _id: CERRADA, contrato: null },
+        ]),
+      );
+      comprobanteModel.find.mockReturnValue(
+        query([{ archivoId: archivoA }, { archivoId: archivoB }]),
+      );
+      const orden: string[] = [];
+      borrarRecibo.mockImplementation(() => {
+        orden.push('archivo');
+        return Promise.resolve();
+      });
+      comprobanteModel.deleteMany.mockImplementation(() => {
+        orden.push('recibos');
+        return Promise.resolve({ deletedCount: 2 });
+      });
+      userModel.deleteOne.mockImplementation(() => {
+        orden.push('cuenta');
+        return Promise.resolve({ deletedCount: 1 });
+      });
+      inquilinoModel.deleteMany.mockResolvedValue({ deletedCount: 1 });
+      inquilinoModel.deleteOne.mockResolvedValue({ deletedCount: 1 });
+
+      await service.borrar(ID);
+
+      const estadias = { inquilino: { $in: [vigente._id, CERRADA] } };
+      expect(comprobanteModel.find).toHaveBeenCalledWith(estadias, {
+        archivoId: 1,
+      });
+      expect(borrarRecibo).toHaveBeenCalledWith(inquilinoModel.db, archivoA);
+      expect(borrarRecibo).toHaveBeenCalledWith(inquilinoModel.db, archivoB);
+      expect(comprobanteModel.deleteMany).toHaveBeenCalledWith(estadias);
+      expect(orden).toEqual(['archivo', 'archivo', 'recibos', 'cuenta']);
+    });
+
+    it('borrar includes the current stay even if the stay query misses it', async () => {
+      const vigente = estadia({ dniNormalizado: '' });
+      inquilinoModel.findById.mockResolvedValue(vigente);
+      inquilinoModel.find.mockReturnValue(query([]));
+      inquilinoModel.deleteOne.mockResolvedValue({ deletedCount: 1 });
+
+      await service.borrar(ID);
+
+      expect(comprobanteModel.deleteMany).toHaveBeenCalledWith({
+        inquilino: { $in: [vigente._id] },
+      });
+    });
+
+    it('borrar does not touch the documents when deleting a receipt file fails', async () => {
+      const vigente = estadia();
+      inquilinoModel.findById.mockResolvedValue(vigente);
+      inquilinoModel.find.mockReturnValue(
+        query([{ _id: vigente._id, contrato: null }]),
+      );
+      comprobanteModel.find.mockReturnValue(query([{ archivoId: archivoA }]));
+      borrarRecibo.mockRejectedValue(new Error('connection lost'));
+
+      await expect(service.borrar(ID)).rejects.toThrow('connection lost');
+      expect(comprobanteModel.deleteMany).not.toHaveBeenCalled();
       expect(userModel.deleteOne).not.toHaveBeenCalled();
       expect(inquilinoModel.deleteOne).not.toHaveBeenCalled();
     });

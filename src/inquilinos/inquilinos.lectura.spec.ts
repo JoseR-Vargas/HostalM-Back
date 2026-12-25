@@ -13,6 +13,10 @@ import { Unidad } from '../sedes/schemas/unidad.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
 import { InquilinosService } from './inquilinos.service';
 import { Inquilino } from './schemas/inquilino.schema';
+import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.schema';
+
+/** SPEC 19: sent receipts, unused by these tests. */
+const comprobanteModelStub = {};
 
 const ID = new Types.ObjectId().toString();
 const lean = (value: unknown) => ({ lean: () => Promise.resolve(value) });
@@ -32,6 +36,10 @@ describe('InquilinosService lectura anterior (SPEC 17)', () => {
         { provide: getModelToken(User.name), useValue: {} },
         { provide: getModelToken(Voucher.name), useValue: {} },
         { provide: getModelToken(CalculoMedidor.name), useValue: {} },
+        {
+          provide: getModelToken(ComprobanteEnviado.name),
+          useValue: comprobanteModelStub,
+        },
       ],
     }).compile();
     service = moduleRef.get(InquilinosService);
