@@ -1,6 +1,6 @@
 # SPEC 19 — Recibos enviados visibles en la app del inquilino
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 01, SPEC 03, SPEC 06, SPEC 16, SPEC 17 (contrato digital)
 > **Fecha:** 2026-12-24
 > **Objetivo:** Cuando el admin envía un comprobante de alquiler o de servicios a un inquilino elegido del buscador, el PDF se guarda y el inquilino lo ve en `/app`, en dos tarjetas separadas, con un visor propio y sin opción de descarga.
