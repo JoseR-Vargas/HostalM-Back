@@ -82,7 +82,8 @@ export class ComprobantesController {
     });
 
     // SPEC 19: saved for the tenant app only after the email went out; never fails the send.
-    const guardado = await this.enviados.guardar({
+    // SPEC 20: the response waits for the save at most 5 seconds.
+    const guardado = await this.enviados.guardarConLimite({
       inquilinoId: dto.inquilinoId,
       tipo: dto.tipo,
       periodo: dto.periodo,

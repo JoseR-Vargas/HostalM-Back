@@ -3,7 +3,10 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import { Inquilino } from '../inquilinos/schemas/inquilino.schema';
-import { ComprobantesEnviadosService } from './comprobantes-enviados.service';
+import {
+  ComprobantesEnviadosService,
+  GUARDADO_TIMEOUT_MS,
+} from './comprobantes-enviados.service';
 import { borrarComprobante, guardarComprobante } from './comprobantes.storage';
 import { ComprobanteEnviado } from './schemas/comprobante-enviado.schema';
 
@@ -140,5 +143,41 @@ describe('ComprobantesEnviadosService.guardar (SPEC 19)', () => {
     });
 
     await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
+  });
+  describe('guardarConLimite (SPEC 20)', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('answers what guardar answers when it finishes in time, and leaves no timer behind', async () => {
+      jest.useFakeTimers();
+      const guardar = jest.spyOn(service, 'guardar').mockResolvedValue(true);
+
+      await expect(service.guardarConLimite(envio())).resolves.toBe(true);
+      expect(guardar).toHaveBeenCalledWith(envio());
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('answers false after 5 seconds when guardar is still running, and logs a warning', async () => {
+      jest.useFakeTimers();
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      jest
+        .spyOn(service, 'guardar')
+        .mockReturnValue(new Promise<boolean>(() => undefined));
+
+      const resultado = service.guardarConLimite(envio());
+      await jest.advanceTimersByTimeAsync(4999);
+      let terminado = false;
+      void resultado.then(() => (terminado = true));
+      await Promise.resolve();
+      expect(terminado).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(resultado).resolves.toBe(false);
+      expect(GUARDADO_TIMEOUT_MS).toBe(5000);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('<abc@gmail.com>'),
+      );
+    });
   });
 });

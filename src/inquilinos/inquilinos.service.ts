@@ -475,18 +475,27 @@ export class InquilinosService {
     estadia: Types.ObjectId,
     tipo: 'pago' | 'servicios',
   ): Promise<ReciboDeEstadia[]> {
-    const recibos = await this.comprobanteModel
-      .find({ inquilino: estadia, tipo })
-      .select('periodo enviadoEn')
-      .sort({ enviadoEn: -1, _id: -1 })
-      .limit(CARGAS_POR_LISTA)
-      .lean<ReciboDeEstadia[]>();
-    // Only the listed fields, whatever the query returns.
-    return recibos.map(({ _id, periodo, enviadoEn }) => ({
-      _id,
-      periodo,
-      enviadoEn,
-    }));
+    try {
+      const recibos = await this.comprobanteModel
+        .find({ inquilino: estadia, tipo })
+        .select('periodo enviadoEn')
+        .sort({ enviadoEn: -1, _id: -1 })
+        .limit(CARGAS_POR_LISTA)
+        .lean<ReciboDeEstadia[]>();
+      // Only the listed fields, whatever the query returns.
+      return recibos.map(({ _id, periodo, enviadoEn }) => ({
+        _id,
+        periodo,
+        enviadoEn,
+      }));
+    } catch (error) {
+      // SPEC 20: a failing receipt list never takes the readings and vouchers down with it.
+      this.logger.error(
+        `No se pudieron leer los recibos de ${tipo} de la estadía ${String(estadia)}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return [];
+    }
   }
 
   async resetearPassword(id: string): Promise<{ passwordTemporal: string }> {

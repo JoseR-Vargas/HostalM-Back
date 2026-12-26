@@ -26,7 +26,9 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
   const mailService = {
     sendReceipt: jest.fn<Promise<{ id: string }>, [ReceiptMail]>(),
   };
-  const enviados = { guardar: jest.fn<Promise<boolean>, [unknown]>() };
+  const enviados = {
+    guardarConLimite: jest.fn<Promise<boolean>, [unknown]>(),
+  };
   const sentMail = (): ReceiptMail => mailService.sendReceipt.mock.calls[0][0];
   const bodyOf = (res: request.Response) =>
     res.body as { success: boolean; message: unknown };
@@ -72,8 +74,8 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
   beforeEach(() => {
     mailService.sendReceipt.mockReset();
     mailService.sendReceipt.mockResolvedValue({ id: 'email-123' });
-    enviados.guardar.mockReset();
-    enviados.guardar.mockResolvedValue(false);
+    enviados.guardarConLimite.mockReset();
+    enviados.guardarConLimite.mockResolvedValue(false);
   });
 
   const authed = () =>
@@ -300,7 +302,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
     const ESTADIA = '64b7f0c2a1b2c3d4e5f60718';
 
     it('saves after the send and answers guardado: true', async () => {
-      enviados.guardar.mockResolvedValue(true);
+      enviados.guardarConLimite.mockResolvedValue(true);
       const res = await withPdf(
         validFields(authed()).field('inquilinoId', ESTADIA),
       ).expect(201);
@@ -310,8 +312,8 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
         message: 'Comprobante enviado',
         data: { id: 'email-123', guardado: true },
       });
-      expect(enviados.guardar).toHaveBeenCalledTimes(1);
-      const envio = enviados.guardar.mock.calls[0][0] as Record<
+      expect(enviados.guardarConLimite).toHaveBeenCalledTimes(1);
+      const envio = enviados.guardarConLimite.mock.calls[0][0] as Record<
         string,
         unknown
       >;
@@ -332,7 +334,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
         id: 'email-123',
         guardado: false,
       });
-      expect(enviados.guardar.mock.calls[0][0]).toMatchObject({
+      expect(enviados.guardarConLimite.mock.calls[0][0]).toMatchObject({
         inquilinoId: undefined,
       });
     });
@@ -363,7 +365,7 @@ describe('ComprobantesController (POST /comprobantes/enviar)', () => {
         await withPdf(
           validFields(authed()).field('inquilinoId', ESTADIA),
         ).expect(status);
-        expect(enviados.guardar).not.toHaveBeenCalled();
+        expect(enviados.guardarConLimite).not.toHaveBeenCalled();
       },
     );
   });
