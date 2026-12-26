@@ -145,7 +145,10 @@ describe('ComprobantesEnviadosService.guardar (SPEC 19)', () => {
     await expect(service.guardar(envio(), AHORA)).resolves.toBe(false);
   });
   describe('guardarConLimite (SPEC 20)', () => {
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
 
     it('answers what guardar answers when it finishes in time, and leaves no timer behind', async () => {
       jest.useFakeTimers();
@@ -178,6 +181,32 @@ describe('ComprobantesEnviadosService.guardar (SPEC 19)', () => {
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('<abc@gmail.com>'),
       );
+    });
+    it('lets a late save finish and logs its final result, leaving no timer behind', async () => {
+      jest.useFakeTimers();
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      let terminar: (ok: boolean) => void = () => undefined;
+      jest
+        .spyOn(service, 'guardar')
+        .mockReturnValue(
+          new Promise<boolean>((resolve) => (terminar = resolve)),
+        );
+
+      const resultado = service.guardarConLimite(envio());
+      await jest.advanceTimersByTimeAsync(5000);
+      await expect(resultado).resolves.toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+
+      terminar(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('<abc@gmail.com>'),
+      );
+      expect(log.mock.calls[0][0]).toContain('guardado: true');
     });
   });
 });

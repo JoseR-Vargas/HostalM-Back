@@ -84,8 +84,20 @@ export class ComprobantesEnviadosService {
    */
   async guardarConLimite(envio: EnvioRealizado): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
+    let vencido = false;
+    const guardado = this.guardar(envio);
+    // After the limit the response already said `false`; the log tells whether the receipt
+    // still made it to the app. `guardar` never rejects.
+    void guardado.then((ok) => {
+      if (vencido) {
+        this.logger.log(
+          `El guardado tardío del comprobante ${envio.messageId} terminó (guardado: ${ok})`,
+        );
+      }
+    });
     const limite = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => {
+        vencido = true;
         this.logger.warn(
           `El guardado del comprobante ${envio.messageId} superó ${GUARDADO_TIMEOUT_MS} ms; sigue en curso`,
         );
@@ -93,7 +105,7 @@ export class ComprobantesEnviadosService {
       }, GUARDADO_TIMEOUT_MS);
     });
     try {
-      return await Promise.race([this.guardar(envio), limite]);
+      return await Promise.race([guardado, limite]);
     } finally {
       clearTimeout(timer);
     }

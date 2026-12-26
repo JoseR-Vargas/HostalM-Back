@@ -202,6 +202,8 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
     });
   });
   describe('a failing receipt query (SPEC 20)', () => {
+    afterEach(() => jest.restoreAllMocks());
+
     it('answers an empty list for that type and keeps the other lists', async () => {
       const logError = jest
         .spyOn(Logger.prototype, 'error')
@@ -232,8 +234,10 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
         recibosAlquiler: [],
         recibosServicios: [servicios],
       });
-      expect(logError).toHaveBeenCalled();
-      logError.mockRestore();
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringContaining('recibos de pago'),
+        expect.any(String),
+      );
     });
   });
 });
