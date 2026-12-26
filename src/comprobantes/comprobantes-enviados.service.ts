@@ -8,6 +8,9 @@ import { ComprobanteEnviado } from './schemas/comprobante-enviado.schema';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 
+/** SPEC 20: the send waits for the save at most this long; the email already went out. */
+export const GUARDADO_TIMEOUT_MS = 5000;
+
 /** A receipt that was already sent by email. */
 export interface EnvioRealizado {
   /** Raw form value: may be missing or not an id. */
@@ -71,6 +74,48 @@ export class ComprobantesEnviadosService {
       );
       if (archivoId) await this.borrarArchivoHuerfano(archivoId);
       return false;
+    }
+  }
+
+  /**
+   * SPEC 20: `guardar`, but answers `false` when it takes longer than `GUARDADO_TIMEOUT_MS`, so a
+   * slow database never holds the response of an email that already went out. The slow save is
+   * not cancelled: if it finishes later, the receipt is in the app anyway.
+   */
+  async guardarConLimite(envio: EnvioRealizado): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    let vencido = false;
+    // `guardar` is not meant to reject; if it ever does, the send still answers `false` and
+    // nothing is left as an unhandled rejection.
+    const guardado = this.guardar(envio).catch((error: unknown) => {
+      this.logger.error(
+        `No se pudo guardar el comprobante enviado (${envio.messageId})`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return false;
+    });
+    // After the limit the response already said `false`; the log tells whether the receipt
+    // still made it to the app.
+    void guardado.then((ok) => {
+      if (vencido) {
+        this.logger.log(
+          `El guardado tardío del comprobante ${envio.messageId} terminó (guardado: ${ok})`,
+        );
+      }
+    });
+    const limite = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => {
+        vencido = true;
+        this.logger.warn(
+          `El guardado del comprobante ${envio.messageId} superó ${GUARDADO_TIMEOUT_MS} ms; sigue en curso`,
+        );
+        resolve(false);
+      }, GUARDADO_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([guardado, limite]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
