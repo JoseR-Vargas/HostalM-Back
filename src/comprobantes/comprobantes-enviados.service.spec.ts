@@ -201,12 +201,65 @@ describe('ComprobantesEnviadosService.guardar (SPEC 19)', () => {
       expect(jest.getTimerCount()).toBe(0);
 
       terminar(true);
-      await Promise.resolve();
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(0);
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining('<abc@gmail.com>'),
       );
       expect(log.mock.calls[0][0]).toContain('guardado: true');
     });
+    it('logs a late save that ends with false', async () => {
+      jest.useFakeTimers();
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      let terminar: (ok: boolean) => void = () => undefined;
+      jest
+        .spyOn(service, 'guardar')
+        .mockReturnValue(
+          new Promise<boolean>((resolve) => (terminar = resolve)),
+        );
+
+      const resultado = service.guardarConLimite(envio());
+      await jest.advanceTimersByTimeAsync(5000);
+      await expect(resultado).resolves.toBe(false);
+      terminar(false);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(log.mock.calls[0][0]).toContain('guardado: false');
+    });
+
+    it.each([
+      ['in time', 0],
+      ['after the limit', 6000],
+    ])(
+      'answers false and logs when guardar rejects %s, with no unhandled rejection',
+      async (_caso, demora) => {
+        jest.useFakeTimers();
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+        const unhandled = jest.fn();
+        process.on('unhandledRejection', unhandled);
+        jest
+          .spyOn(service, 'guardar')
+          .mockReturnValue(
+            new Promise<boolean>((_resolve, reject) =>
+              setTimeout(() => reject(new Error('boom')), demora),
+            ),
+          );
+
+        const resultado = service.guardarConLimite(envio());
+        await jest.advanceTimersByTimeAsync(7000);
+        await expect(resultado).resolves.toBe(false);
+        await jest.advanceTimersByTimeAsync(0);
+        jest.useRealTimers();
+        await new Promise((r) => setImmediate(r));
+        process.off('unhandledRejection', unhandled);
+
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(logError).toHaveBeenCalled();
+      },
+    );
   });
 });

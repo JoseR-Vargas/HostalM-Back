@@ -85,9 +85,17 @@ export class ComprobantesEnviadosService {
   async guardarConLimite(envio: EnvioRealizado): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     let vencido = false;
-    const guardado = this.guardar(envio);
+    // `guardar` is not meant to reject; if it ever does, the send still answers `false` and
+    // nothing is left as an unhandled rejection.
+    const guardado = this.guardar(envio).catch((error: unknown) => {
+      this.logger.error(
+        `No se pudo guardar el comprobante enviado (${envio.messageId})`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return false;
+    });
     // After the limit the response already said `false`; the log tells whether the receipt
-    // still made it to the app. `guardar` never rejects.
+    // still made it to the app.
     void guardado.then((ok) => {
       if (vencido) {
         this.logger.log(

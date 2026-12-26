@@ -239,5 +239,44 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
         expect.any(String),
       );
     });
+    it.each([
+      ['servicios', ['servicios']],
+      ['both types', ['pago', 'servicios']],
+    ])(
+      'still answers readings and vouchers when %s fail (also a synchronous throw)',
+      async (_caso, fallan) => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        inquilinoModel.findOne.mockReturnValue(
+          lean({ _id: ESTADIA, unidad: UNIDAD, fechaSalida: null }),
+        );
+        const medicion = {
+          _id: new Types.ObjectId(),
+          fechaRegistro: new Date(),
+        };
+        const voucher = { _id: new Types.ObjectId(), estado: 'pendiente' };
+        calculoModel.find.mockReturnValue(consulta([medicion]));
+        voucherModel.find.mockReturnValue(consulta([voucher]));
+        comprobanteModel.find.mockImplementation(
+          ({ tipo }: { tipo: string }) => {
+            if (!fallan.includes(tipo)) return consulta([]);
+            if (tipo === 'servicios') throw new Error('sync');
+            const q = consulta([]);
+            q.lean.mockRejectedValue(new Error('timeout'));
+            return q;
+          },
+        );
+
+        await expect(
+          service.cargasDeEstadia('12345678', 'ana@x.com'),
+        ).resolves.toEqual({
+          mediciones: [medicion],
+          vouchers: [voucher],
+          recibosAlquiler: [],
+          recibosServicios: [],
+        });
+      },
+    );
   });
 });
