@@ -29,12 +29,6 @@ export class CalculoMedidor {
   @Prop({ required: true, type: Number })
   consumoCalculado: number;
 
-  @Prop({ required: true, type: Number })
-  montoTotal: number;
-
-  @Prop({ required: true, type: Number })
-  precioKWH: number;
-
   @Prop({ required: true })
   fechaRegistro: Date;
 

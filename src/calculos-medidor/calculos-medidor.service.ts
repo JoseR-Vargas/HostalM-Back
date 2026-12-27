@@ -88,9 +88,7 @@ export interface EstadisticasConsumo {
   habitacion: string;
   totalRegistros: number;
   totalConsumo: number;
-  totalMonto: number;
   promedioConsumo: number;
-  promedioMonto: number;
   ultimaLectura: CalculoMedidorDocument;
 }
 
@@ -595,17 +593,13 @@ export class CalculosMedidorService {
       (sum, calc) => sum + calc.consumoCalculado,
       0,
     );
-    const totalMonto = calculos.reduce((sum, calc) => sum + calc.montoTotal, 0);
     const promedioConsumo = totalConsumo / calculos.length;
-    const promedioMonto = totalMonto / calculos.length;
 
     return {
       habitacion,
       totalRegistros: calculos.length,
       totalConsumo,
-      totalMonto,
       promedioConsumo,
-      promedioMonto,
       ultimaLectura: calculos[0],
     };
   }

@@ -35,8 +35,6 @@ interface CrearCalculoBody {
   medicionAnterior?: string;
   medicionActual?: string;
   consumoCalculado?: string;
-  montoTotal?: string;
-  precioKWH?: string;
   fechaRegistro?: string;
   timestamp?: string;
 }

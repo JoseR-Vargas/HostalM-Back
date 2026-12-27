@@ -32,14 +32,6 @@ export class CreateCalculoMedidorDto {
   @Min(0, { message: 'Consumo calculado debe ser mayor o igual a 0' })
   consumoCalculado: number;
 
-  @IsNumber({}, { message: 'Monto total debe ser un número' })
-  @Min(0, { message: 'Monto total debe ser mayor o igual a 0' })
-  montoTotal: number;
-
-  @IsNumber({}, { message: 'Precio por kWh debe ser un número' })
-  @Min(0, { message: 'Precio por kWh debe ser mayor o igual a 0' })
-  precioKWH: number;
-
   @IsDateString({}, { message: 'Fecha de registro debe ser una fecha válida' })
   fechaRegistro: Date;
 

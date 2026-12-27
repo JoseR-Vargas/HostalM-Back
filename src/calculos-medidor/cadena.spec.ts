@@ -4,7 +4,6 @@ import {
   calcularMedicion,
   mesArgentina,
   rangoMesArgentina,
-  PRECIO_KWH,
   resolverAnterior,
 } from './cadena';
 
@@ -93,8 +92,6 @@ describe('calcularMedicion', () => {
       medicionAnterior: 0,
       medicionActual: 2.45,
       consumoCalculado: 2.45,
-      montoTotal: 1076.19,
-      precioKWH: PRECIO_KWH,
     });
     falla(
       () => calcularMedicion(inicial, { medicionActual: '2.45' }, FOTOS),
@@ -122,8 +119,6 @@ describe('calcularMedicion', () => {
       medicionAnterior: 2.45,
       medicionActual: 4.48,
       consumoCalculado: 2.03,
-      montoTotal: 891.7,
-      precioKWH: PRECIO_KWH,
     });
   });
 
@@ -154,7 +149,11 @@ describe('calcularMedicion', () => {
     );
     expect(
       calcularMedicion(encadenada, { medicionActual: '2.45' }, FOTOS),
-    ).toMatchObject({ consumoCalculado: 0, montoTotal: 0 });
+    ).toEqual({
+      medicionAnterior: 2.45,
+      medicionActual: 2.45,
+      consumoCalculado: 0,
+    });
   });
 
   it.each([['1e3'], ['0x10'], ['Infinity'], ['2.'], ['.5'], ['2.4.5']])(

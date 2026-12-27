@@ -11,7 +11,6 @@ import {
   CalculosMedidorService,
   EntradaMedicion,
 } from './calculos-medidor.service';
-import { PRECIO_KWH } from './cadena';
 import { CalculoMedidor } from './schemas/calculo-medidor.schema';
 
 const ESTADIA: EstadiaCarga = {
@@ -169,8 +168,6 @@ describe('CalculosMedidorService reading chain (SPEC 17)', () => {
           medicionAnterior: 0,
           medicionActual: 2.45,
           consumoCalculado: 2.45,
-          montoTotal: 1076.19,
-          precioKWH: PRECIO_KWH,
           fechaRegistro: AHORA,
           timestamp: AHORA.getTime(),
           origenAnterior: 'inicial',

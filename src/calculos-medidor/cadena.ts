@@ -7,9 +7,6 @@ import { Types } from 'mongoose';
  * set a correction. Pure helpers, so the rules can be tested without a database.
  */
 
-/** Price per kWh used for the amount (it was a frontend constant before SPEC 17). */
-export const PRECIO_KWH = 439.26;
-
 /** The hostal's calendar: one reading per month is counted in Argentina time. */
 const ZONA_HORARIA = 'America/Argentina/Cordoba';
 
@@ -40,8 +37,6 @@ export interface MedicionCalculada {
   medicionAnterior: number;
   medicionActual: number;
   consumoCalculado: number;
-  montoTotal: number;
-  precioKWH: number;
 }
 
 /** 'AAAA-MM' of a date in Argentina time. */
@@ -157,7 +152,5 @@ export function calcularMedicion(
     medicionAnterior,
     medicionActual,
     consumoCalculado,
-    montoTotal: dosDecimales(consumoCalculado * PRECIO_KWH),
-    precioKWH: PRECIO_KWH,
   };
 }

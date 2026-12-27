@@ -77,7 +77,6 @@ describe('InquilinosService.cargasDeEstadia (SPEC 16)', () => {
       medicionAnterior: 100,
       medicionActual: 150,
       consumoCalculado: 50,
-      montoTotal: 12500,
     };
     const voucher = {
       _id: new Types.ObjectId(),
