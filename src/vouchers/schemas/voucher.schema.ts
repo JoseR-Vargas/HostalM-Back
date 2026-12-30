@@ -20,8 +20,9 @@ export class Voucher {
   @Prop({ required: true })
   email: string;
 
-  @Prop({ required: true })
-  ref4: string;
+  // SPEC 26: optional; the tenant form no longer asks for it, old vouchers keep theirs.
+  @Prop()
+  ref4?: string;
 
   @Prop({ required: true, index: true })
   hab: string;
