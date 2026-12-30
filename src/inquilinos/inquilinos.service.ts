@@ -20,7 +20,11 @@ import { ComprobanteEnviado } from '../comprobantes/schemas/comprobante-enviado.
 import { isDuplicateKeyOn } from '../common/mongo-errors';
 import { ParseObjectIdPipe } from '../sedes/parse-object-id.pipe';
 import { Sede } from '../sedes/schemas/sede.schema';
-import { TipoUnidad, Unidad } from '../sedes/schemas/unidad.schema';
+import {
+  TIPOS_UNIDAD,
+  TipoUnidad,
+  Unidad,
+} from '../sedes/schemas/unidad.schema';
 import { Voucher } from '../vouchers/schemas/voucher.schema';
 import {
   CreateInquilinoDto,
@@ -205,6 +209,22 @@ export interface DatosEstadia {
 const sedeResumen = (sede?: LeanSede | null): SedeResumen | null =>
   sede ? { _id: sede._id, nombre: sede.nombre } : null;
 
+/**
+ * Listing order: rooms, then apartments, each by numeric identifier
+ * ("2" before "10"); stays without a unit go last.
+ */
+const compararUnidades = (
+  a: UnidadResumen | null,
+  b: UnidadResumen | null,
+): number => {
+  if (!a || !b) return (a ? 0 : 1) - (b ? 0 : 1);
+  const porTipo = TIPOS_UNIDAD.indexOf(a.tipo) - TIPOS_UNIDAD.indexOf(b.tipo);
+  return (
+    porTipo ||
+    a.identificador.localeCompare(b.identificador, 'es', { numeric: true })
+  );
+};
+
 const unidadResumen = (unidad?: LeanUnidad | null): UnidadResumen | null =>
   unidad
     ? {
@@ -350,7 +370,7 @@ export class InquilinosService {
       cuentas.map((c) => cuentaKey(c.dniNormalizado, c.email)),
     );
 
-    return estadias.map((e) => ({
+    const listado: InquilinoListado[] = estadias.map((e) => ({
       _id: e._id,
       nombre: e.nombre,
       apellido: e.apellido,
@@ -367,6 +387,8 @@ export class InquilinosService {
       fechaVencimientoContrato: fechaOpcional(e.fechaVencimientoContrato),
       contrato: contratoResumen(e.contrato),
     }));
+    // Stable sort: ties keep the newest-entry-first order of the query.
+    return listado.sort((a, b) => compararUnidades(a.unidad, b.unidad));
   }
 
   /** The tenant's view: its current stay or, without one, the names of its last stay. */
