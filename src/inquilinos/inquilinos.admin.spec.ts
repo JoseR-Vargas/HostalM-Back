@@ -362,20 +362,121 @@ describe('InquilinosService (SPEC 05)', () => {
       );
     });
 
-    it('answers 409 El inquilino ya tiene unidad for a confirmed tenant', async () => {
-      const inquilino = pendiente();
-      inquilino.unidad = UNIDAD;
-      inquilinoModel.findById.mockResolvedValue(inquilino);
+    describe('a confirmed tenant (SPEC 25)', () => {
+      const confirmado = () => {
+        const inquilino = pendiente();
+        inquilino.unidad = UNIDAD;
+        return inquilino;
+      };
+      const OTRA_UNIDAD = new Types.ObjectId();
 
-      for (const dto of [
-        { unidadId: new Types.ObjectId().toString() },
-        { sedeId: OTRA_SEDE.toString() },
-      ]) {
-        await expect(service.actualizar('i1', dto)).rejects.toThrow(
-          new ConflictException('El inquilino ya tiene unidad'),
+      it('moves to another free unit of its sede', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeActiva();
+        unidadActiva();
+
+        await service.actualizar('i1', {
+          sedeId: SEDE.toString(),
+          unidadId: OTRA_UNIDAD.toString(),
+        });
+
+        expect(String(inquilino.unidad)).toBe(OTRA_UNIDAD.toString());
+        expect(String(inquilino.sede)).toBe(SEDE.toString());
+        expect(unidadModel.findById).toHaveBeenCalledWith(
+          OTRA_UNIDAD.toString(),
         );
-      }
-      expect(inquilino.save).not.toHaveBeenCalled();
+        expect(inquilino.save).toHaveBeenCalled();
+      });
+
+      it('moves to a unit of another sede', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeModel.findById.mockResolvedValue({ _id: OTRA_SEDE, activa: true });
+        unidadActiva(OTRA_SEDE);
+
+        await service.actualizar('i1', {
+          sedeId: OTRA_SEDE.toString(),
+          unidadId: OTRA_UNIDAD.toString(),
+        });
+
+        expect(String(inquilino.sede)).toBe(OTRA_SEDE.toString());
+        expect(String(inquilino.unidad)).toBe(OTRA_UNIDAD.toString());
+        expect(sedeModel.findById).toHaveBeenCalledWith(OTRA_SEDE.toString());
+      });
+
+      it('answers 400 when only the sede changes', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeModel.findById.mockResolvedValue({ _id: OTRA_SEDE, activa: true });
+        unidadActiva();
+
+        await expect(
+          service.actualizar('i1', { sedeId: OTRA_SEDE.toString() }),
+        ).rejects.toThrow(
+          new BadRequestException('La unidad no pertenece a la sede'),
+        );
+        expect(inquilino.save).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 when the new unit is inactive', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeActiva();
+        unidadModel.findById.mockResolvedValue({
+          _id: OTRA_UNIDAD,
+          sede: SEDE,
+          activa: false,
+        });
+
+        await expect(
+          service.actualizar('i1', { unidadId: OTRA_UNIDAD.toString() }),
+        ).rejects.toThrow(new ConflictException('La unidad está inactiva'));
+        expect(inquilino.save).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 La sede está inactiva when the sede is inactive', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeModel.findById.mockResolvedValue({ _id: SEDE, activa: false });
+        unidadActiva();
+
+        await expect(
+          service.actualizar('i1', { unidadId: OTRA_UNIDAD.toString() }),
+        ).rejects.toThrow(new ConflictException('La sede está inactiva'));
+        expect(inquilino.save).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 when the new unit is already taken', async () => {
+        const inquilino = confirmado();
+        inquilino.save.mockRejectedValue(duplicateKeyOn('unidad'));
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+        sedeActiva();
+        unidadActiva();
+
+        await expect(
+          service.actualizar('i1', { unidadId: OTRA_UNIDAD.toString() }),
+        ).rejects.toThrow(
+          new ConflictException('La unidad ya tiene un inquilino'),
+        );
+      });
+
+      it('checks nothing when the sede and the unit are the current ones', async () => {
+        const inquilino = confirmado();
+        inquilinoModel.findById.mockResolvedValue(inquilino);
+
+        await service.actualizar('i1', {
+          sedeId: SEDE.toString(),
+          unidadId: UNIDAD.toString(),
+          nombre: 'Otro',
+        });
+
+        expect(sedeModel.findById).not.toHaveBeenCalled();
+        expect(unidadModel.findById).not.toHaveBeenCalled();
+        expect(String(inquilino.unidad)).toBe(UNIDAD.toString());
+        expect((inquilino as { nombre?: string }).nombre).toBe('Otro');
+        expect(inquilino.save).toHaveBeenCalled();
+      });
     });
 
     it('answers 409 when the unit is already taken', async () => {

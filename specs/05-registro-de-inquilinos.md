@@ -117,7 +117,7 @@ InquilinoSchema.index(
 Reglas:
 
 - Si la estadía tiene unidad, la unidad tiene que pertenecer a `sede`.
-- La sede y la unidad solo se cambian mientras el inquilino está pendiente. Un inquilino confirmado no cambia de unidad (fuera de alcance).
+- La sede y la unidad se cambian mientras el inquilino está pendiente. Un inquilino confirmado también las cambia desde la SPEC 25.
 - `POST /api/unidades/:id/inquilino` (SPEC 03) sigue funcionando y completa `sede` con la sede de la unidad.
 - Migración al iniciar, una sola vez y sin cambios si no hace falta: completa `sede` en las estadías existentes a partir de su unidad, y reemplaza el índice `unidad_1` por el nuevo índice parcial.
 
@@ -198,7 +198,6 @@ Errores:
 | Sede, unidad o inquilino inexistente | 404 | `Sede no encontrada` / `Unidad no encontrada` / `Inquilino no encontrado` |
 | Resetear la contraseña de un inquilino sin cuenta | 404 | `El inquilino no tiene cuenta` |
 | Sede inactiva, unidad ocupada o inactiva | 409 | Los mensajes de la SPEC 03. |
-| Cambiar sede o unidad de un inquilino confirmado | 409 | `El inquilino ya tiene unidad` |
 | Reglas 1, 2 y 4 del registro | 409 | Los mensajes de arriba. |
 
 `POST /api/auth/login` (admin) responde 401 `Credenciales incorrectas` a una cuenta de inquilino.
@@ -269,7 +268,7 @@ Dependencia nueva en el backend: `google-auth-library` (verifica el ID token). E
 - [ ] «Asignar unidad» ofrece solo las unidades libres y activas de su sede. Después de asignarla, el inquilino aparece confirmado, en `/admin/sedes` figura en esa unidad, y en su perfil también.
 - [ ] «Agregar inquilino» sin unidad lo crea pendiente, y con unidad lo crea confirmado.
 - [ ] «Editar» permite cambiar la fecha de registro, y el perfil del inquilino muestra la fecha nueva.
-- [ ] Cambiar la sede o la unidad de un inquilino confirmado responde 409 `El inquilino ya tiene unidad`.
+- [ ] ~~Cambiar la sede o la unidad de un inquilino confirmado responde 409 `El inquilino ya tiene unidad`.~~ Reemplazado por la SPEC 25.
 - [ ] «Descartar» saca al pendiente de la lista, y su cuenta queda desactivada: su login responde 401 `Credenciales incorrectas`.
 - [ ] Si alguien se registró con el DNI de otra persona y el admin lo descarta, el dueño del DNI puede registrarse con su propio correo, y la cuenta descartada no ve sus datos.
 - [ ] Una cuenta cuyo correo no coincide con el de la estadía de su DNI no la ve en su perfil («Sin estadía»), no figura como «Tiene cuenta» y no se resetea desde esa estadía.

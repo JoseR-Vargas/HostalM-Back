@@ -755,16 +755,16 @@ describe('InquilinosController', () => {
       expect(res.status).toBe(400);
     });
 
-    it('PATCH answers 409 El inquilino ya tiene unidad from the service', async () => {
+    it('PATCH answers 409 La unidad ya tiene un inquilino from the service', async () => {
       service.actualizar.mockRejectedValue(
-        new ConflictException('El inquilino ya tiene unidad'),
+        new ConflictException('La unidad ya tiene un inquilino'),
       );
       const res = await request(app.getHttpServer())
         .patch(`/inquilinos/${ID}`)
         .set(auth())
         .send({ unidadId: SEDE_ID });
       expect(res.status).toBe(409);
-      expect(body(res).message).toBe('El inquilino ya tiene unidad');
+      expect(body(res).message).toBe('La unidad ya tiene un inquilino');
     });
 
     it('POST /inquilinos/:id/reset-password returns the temporary password (200)', async () => {
