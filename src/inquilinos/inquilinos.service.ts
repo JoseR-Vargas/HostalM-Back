@@ -53,7 +53,6 @@ const EMAILS_IGUALES = 'El segundo correo debe ser distinto del primero';
 const SEDE_NO_ENCONTRADA = 'Sede no encontrada';
 const UNIDAD_NO_ENCONTRADA = 'Unidad no encontrada';
 const UNIDAD_DE_OTRA_SEDE = 'La unidad no pertenece a la sede';
-const YA_TIENE_UNIDAD = 'El inquilino ya tiene unidad';
 export const CUENTA_CON_ESE_DNI = 'Ya hay una cuenta con ese DNI';
 const SIN_CUENTA = 'El inquilino no tiene cuenta';
 const CUENTA_CON_ESE_CORREO = 'Ya hay una cuenta con ese correo';
@@ -548,8 +547,9 @@ export class InquilinosService {
     const dniAnterior = inquilino.dniNormalizado;
     const emailAnterior = inquilino.email;
 
-    if (dto.sedeId !== undefined || dto.unidadId !== undefined) {
-      if (inquilino.unidad) throw new ConflictException(YA_TIENE_UNIDAD);
+    if (inquilino.unidad) {
+      await this.mudarConfirmado(inquilino, dto);
+    } else if (dto.sedeId !== undefined || dto.unidadId !== undefined) {
       if (dto.sedeId !== undefined) {
         await this.sedeActiva(dto.sedeId);
         inquilino.sede = new Types.ObjectId(dto.sedeId);
@@ -612,6 +612,29 @@ export class InquilinosService {
       );
     }
     return guardado;
+  }
+
+  /**
+   * SPEC 25: a confirmed tenant moves to another unit, of its sede or of another one. It always
+   * keeps a unit (releasing it is «Liberar»). Sending the current sede and unit checks nothing,
+   * so the other fields stay editable even if the current sede or unit are inactive.
+   */
+  private async mudarConfirmado(
+    inquilino: { sede: Types.ObjectId; unidad: Types.ObjectId | null },
+    dto: UpdateInquilinoDto,
+  ) {
+    const sedeId = dto.sedeId ?? String(inquilino.sede);
+    const unidadId = dto.unidadId ?? String(inquilino.unidad);
+    if (
+      sedeId === String(inquilino.sede) &&
+      unidadId === String(inquilino.unidad)
+    ) {
+      return;
+    }
+    await this.sedeActiva(sedeId);
+    await this.unidadActivaDeSede(unidadId, sedeId);
+    inquilino.sede = new Types.ObjectId(sedeId);
+    inquilino.unidad = new Types.ObjectId(unidadId);
   }
 
   /**

@@ -115,12 +115,12 @@ export class UpdateInquilinoDto {
   @Validate(FechaConstraint)
   fechaVencimientoContrato?: string | null;
 
-  /** Only while the tenant is pending (no unit). */
+  /** A confirmed tenant changing its sede also needs a unit of that sede (SPEC 25). */
   @IfPresent()
   @IsMongoId({ message: 'La sede no es válida' })
   sedeId?: string;
 
-  /** Only while the tenant is pending; assigning it confirms the tenant. */
+  /** Assigning it confirms a pending tenant; on a confirmed one it moves the stay (SPEC 25). */
   @IfPresent()
   @IsMongoId({ message: 'La unidad no es válida' })
   unidadId?: string;
