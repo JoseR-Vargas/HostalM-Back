@@ -247,25 +247,10 @@ describe('InquilinosService (SPEC 05)', () => {
       );
     };
 
-    it('returns every current stay with sede, unit, state and account', async () => {
+    it('returns every current stay with sede, unit, state and account, units first', async () => {
       mockLists(estadias);
 
       await expect(service.listar()).resolves.toEqual([
-        {
-          _id: 'i1',
-          nombre: 'Ana',
-          apellido: 'Paz',
-          dni: '1',
-          email: 'ana@x.com',
-          email2: null,
-          fechaEntrada: estadias[0].fechaEntrada,
-          sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
-          unidad: null,
-          estado: 'pendiente',
-          tieneCuenta: true,
-          fechaVencimientoContrato: null,
-          contrato: null,
-        },
         {
           _id: 'i2',
           nombre: 'Bruno',
@@ -278,6 +263,21 @@ describe('InquilinosService (SPEC 05)', () => {
           unidad: { _id: UNIDAD, tipo: 'habitacion', identificador: '4' },
           estado: 'confirmado',
           tieneCuenta: false,
+          fechaVencimientoContrato: null,
+          contrato: null,
+        },
+        {
+          _id: 'i1',
+          nombre: 'Ana',
+          apellido: 'Paz',
+          dni: '1',
+          email: 'ana@x.com',
+          email2: null,
+          fechaEntrada: estadias[0].fechaEntrada,
+          sede: { _id: SEDE, nombre: 'Hostal Mayelewoo' },
+          unidad: null,
+          estado: 'pendiente',
+          tieneCuenta: true,
           fechaVencimientoContrato: null,
           contrato: null,
         },
@@ -303,6 +303,43 @@ describe('InquilinosService (SPEC 05)', () => {
       mockLists([{ ...estadias[0], sede: undefined }]);
       const [item] = await service.listar();
       expect(item.sede).toBeNull();
+    });
+
+    it('orders rooms 1 to 8, then apartments 1 to 4, then stays without a unit', async () => {
+      const unidades = [
+        { tipo: 'apartamento', identificador: '3' },
+        { tipo: 'habitacion', identificador: '10' },
+        { tipo: 'habitacion', identificador: '6' },
+        { tipo: 'apartamento', identificador: '1' },
+        { tipo: 'habitacion', identificador: '1' },
+        { tipo: 'habitacion', identificador: '2' },
+      ].map((u) => ({ _id: new Types.ObjectId(), ...u }));
+      const lista = [
+        { ...estadias[0], _id: 'sin-unidad', unidad: null },
+        ...unidades.map((u, i) => ({
+          ...estadias[1],
+          _id: `e${i}`,
+          unidad: u._id,
+        })),
+      ];
+      mockLists(lista);
+      unidadModel.find.mockReturnValue(query(unidades));
+
+      const items = await service.listar();
+
+      expect(
+        items.map((i) =>
+          i.unidad ? `${i.unidad.tipo} ${i.unidad.identificador}` : 'sin',
+        ),
+      ).toEqual([
+        'habitacion 1',
+        'habitacion 2',
+        'habitacion 6',
+        'habitacion 10',
+        'apartamento 1',
+        'apartamento 3',
+        'sin',
+      ]);
     });
   });
 
