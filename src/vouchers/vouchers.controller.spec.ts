@@ -83,6 +83,20 @@ describe('VouchersController (SPEC 08)', () => {
     );
   });
 
+  it('SPEC 26: uploads without ref4 and stores none', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/vouchers')
+      .set('Authorization', tenant)
+      .field('monto', '15000,50');
+
+    expect(res.status).toBe(201);
+    const [dto] = vouchers.createWithImages.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(dto).toMatchObject({ monto: 15000.5, hab: '4' });
+    expect(dto).not.toHaveProperty('ref4');
+  });
+
   it('an admin uploads for the stay given in inquilinoId', async () => {
     const res = await upload(admin, { inquilinoId: 'estadia-1' });
 

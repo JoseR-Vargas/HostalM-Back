@@ -21,8 +21,9 @@ export class CreateVoucherDto {
   @IsEmail({}, { message: 'Email debe ser válido' })
   email: string;
 
-  @IsString({ message: 'Ref4 es requerido' })
-  ref4: string;
+  @IsOptional()
+  @IsString({ message: 'Ref4 debe ser texto' })
+  ref4?: string;
 
   @IsString({ message: 'Habitación es requerida' })
   hab: string;

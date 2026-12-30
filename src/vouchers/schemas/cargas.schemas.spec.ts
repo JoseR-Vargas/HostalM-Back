@@ -19,3 +19,10 @@ describe.each<[string, Schema]>([
     },
   );
 });
+
+// SPEC 26: the tenant no longer types the last 4 digits; old vouchers keep theirs.
+describe('vouchers schema ref4', () => {
+  it('is optional', () => {
+    expect(VoucherSchema.path('ref4').isRequired).toBeFalsy();
+  });
+});

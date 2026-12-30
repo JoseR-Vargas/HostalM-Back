@@ -153,7 +153,7 @@ export interface VoucherDeEstadia {
   _id: Types.ObjectId;
   timestamp: Date;
   monto: number;
-  ref4: string;
+  ref4?: string;
   estado: string;
 }
 

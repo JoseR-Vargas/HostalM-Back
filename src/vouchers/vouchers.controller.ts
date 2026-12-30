@@ -77,7 +77,8 @@ export class VouchersController {
       apellido: estadia.apellido,
       dni: estadia.dni,
       email: estadia.email,
-      ref4: body.ref4!,
+      // SPEC 26: optional, kept only when an older client still sends it.
+      ...(body.ref4 ? { ref4: body.ref4 } : {}),
       hab: estadia.identificador,
       inquilino: estadia.inquilino,
       unidad: estadia.unidad,
